@@ -1,0 +1,20 @@
+numpy
+pandas
+scikit-learn
+networkx
+python-louvain
+matplotlib
+pymorphy3
+pymorphy3-dicts-uk
+spacy
+# модель spaCy: pip install https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
+yake
+pdfplumber            # читання PDF
+# --- для реального експерименту (потрібен інтернет до HuggingFace): ---
+sentence-transformers # багатомовні embeddings (KeyBERT, косинус, зіставлення)
+transformers
+sentencepiece
+sacremoses            # MarianMT-переклад uk→en
+rapidfuzz
+leidenalg
+igraph

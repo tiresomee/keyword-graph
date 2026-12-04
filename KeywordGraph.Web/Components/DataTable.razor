@@ -1,0 +1,45 @@
+@* Універсальна таблиця для динамічних рядків (результати етапів експерименту) *@
+@if (Rows == null || Rows.Count == 0)
+{
+    <p class="text-muted">Немає даних.</p>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-sm table-hover align-middle">
+            <thead class="table-light">
+                <tr>
+                    @foreach (var c in _cols)
+                    {
+                        <th>@c</th>
+                    }
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var r in Rows)
+                {
+                    <tr>
+                        @foreach (var c in _cols)
+                        {
+                            <td>@(r.TryGetValue(c, out var v) ? Row.Show(v, Decimals) : "")</td>
+                        }
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    [Parameter] public List<Dictionary<string, JsonElement>>? Rows { get; set; }
+    /// <summary>Які колонки показувати (за замовчуванням — усі).</summary>
+    [Parameter] public string[]? Columns { get; set; }
+    [Parameter] public int Decimals { get; set; } = 3;
+
+    private List<string> _cols = new();
+
+    protected override void OnParametersSet()
+    {
+        _cols = Columns?.ToList() ?? (Rows ?? new()).SelectMany(r => r.Keys).Distinct().ToList();
+    }
+}

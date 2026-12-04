@@ -1,0 +1,14 @@
+Scientific Bulletin (demo corpus), 2024, No. 1
+Keyword co-occurrence graph
+
+Abstract
+A keyword graph is built on the basis of keyword co-occurrence in scientific articles. Two keywords are connected by an edge if they appear together in several articles. The edge weight is computed with the Jaccard coefficient or with normalized pointwise mutual information. Co-occurrence depends on the number of articles in the corpus, so a minimum support threshold is applied. The weighted keyword graph shows the links between the concepts of the field.
+
+Keywords: keyword graph; co-occurrence; Jaccard coefficient; weighted graph
+
+References
+1. Blondel V. et al. Fast unfolding of communities in large networks. 2008.
+2. Rose S. et al. Automatic keyword extraction from individual documents. 2010.
+3. Grootendorst M. KeyBERT: Minimal keyword extraction with BERT. 2020.
+
+Scientific Bulletin (demo corpus), 2024, No. 1

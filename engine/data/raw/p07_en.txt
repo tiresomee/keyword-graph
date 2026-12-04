@@ -1,0 +1,14 @@
+Scientific Bulletin (demo corpus), 2024, No. 1
+Analysis of scientific literature
+
+Abstract
+The analysis of scientific literature needs automatic methods, because the number of articles grows quickly. A scientific article contains a title, an abstract, the full text and a list of references. For keyword extraction the list of references and page headers are removed from the text. Keyword extraction from the full text gives more candidates than extraction from the abstract. A keyword graph helps to see the thematic structure of the field and to find new directions.
+
+Keywords: scientific article; keyword extraction; keyword graph; thematic structure
+
+References
+1. Blondel V. et al. Fast unfolding of communities in large networks. 2008.
+2. Rose S. et al. Automatic keyword extraction from individual documents. 2010.
+3. Grootendorst M. KeyBERT: Minimal keyword extraction with BERT. 2020.
+
+Scientific Bulletin (demo corpus), 2024, No. 1

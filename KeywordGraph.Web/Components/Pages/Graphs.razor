@@ -1,0 +1,269 @@
+@page "/graphs"
+@inject AnalysisService Api
+@inject IJSRuntime JS
+@using System.Globalization
+
+<PageTitle>Графи й частоти</PageTitle>
+
+<div class="container-xl">
+    <h1 class="h3 mb-1">🕸️ Графи та частота ключових слів</h1>
+    <p class="text-muted">Усі збережені в БД графи, а для вибраного — наскільки часто поняття обирають ключовими.</p>
+
+    @if (_failed)
+    {
+        <div class="alert alert-danger">Не вдалося отримати дані з API/БД.</div>
+    }
+    else if (_runs.Count == 0)
+    {
+        <div class="alert alert-info">У базі ще немає графів. <a href="">Запустіть аналіз</a>.</div>
+    }
+    else
+    {
+        <div class="card p-3 mb-3">
+            <h6>Усі графи (запуски)</h6>
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle mb-0">
+                    <thead class="table-light"><tr><th>№</th><th>Корпус</th><th>Дата</th><th>Метод</th><th>Ваги</th><th>Статей</th><th>Вершин</th><th>Ребер</th><th>Спільнот</th><th>Q</th></tr></thead>
+                    <tbody>
+                        @foreach (var r in _runs)
+                        {
+                            <tr class="@(r.Id == _runId ? "table-active" : "")" style="cursor:pointer" @onclick="() => SelectRun(r.Id)">
+                                <td>@r.Id</td><td>@r.Corpus</td><td>@r.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</td>
+                                <td>@r.Extractor</td><td>@r.Weight</td><td>@r.ArticlesCount</td><td>@r.NodesCount</td>
+                                <td>@r.EdgesCount</td><td>@r.CommunitiesCount</td>
+                                <td>@(r.Modularity?.ToString("F3", CultureInfo.InvariantCulture) ?? "—")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <div class="small text-muted mt-1">Клік по рядку — показати граф і частоти нижче.</div>
+        </div>
+
+        <div class="card p-3 mb-3">
+            <div class="d-flex flex-wrap gap-3 align-items-end mb-2">
+                <h5 class="mb-0 me-auto">Граф запуску №@_runId</h5>
+                <div>
+                    <label class="form-label small mb-0">Колір</label>
+                    <select class="form-select form-select-sm" @bind="_color" @bind:after="DrawGraph">
+                        <option value="community">за спільнотою</option><option value="lang">за мовою</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="form-label small mb-0">Мін. вага ребра</label>
+                    <input type="number" step="0.05" min="0" class="form-control form-control-sm" style="width:110px" @bind="_minWeight" @bind:after="LoadGraph" />
+                </div>
+                <div class="form-check mb-1">
+                    <input class="form-check-input" type="checkbox" id="lbl" @bind="_labels" @bind:after="DrawGraph" />
+                    <label class="form-check-label small" for="lbl">підписи</label>
+                </div>
+                <button class="btn btn-sm btn-outline-secondary" @onclick="Fit">⤢ вмістити</button>
+            </div>
+            @if (_graph != null) { <div class="small text-muted mb-2">Вершин: @_graph.Nodes.Count · ребер показано: @_graph.Edges.Count</div> }
+            <div class="row g-2 align-items-end my-2">
+                <div class="col-md-4">
+                    <label class="form-label small mb-0">Найкоротший шлях: від</label>
+                    <input class="form-control form-control-sm" list="nodeList" @bind="_pathA" placeholder="напр. graph theory" />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label small mb-0">до</label>
+                    <input class="form-control form-control-sm" list="nodeList" @bind="_pathB" placeholder="напр. keyword extraction" />
+                </div>
+                <div class="col-md-2"><button class="btn btn-sm btn-primary w-100" @onclick="FindPath">Знайти шлях</button></div>
+                <datalist id="nodeList">
+                    @if (_graph != null) { @foreach (var n in _graph.Nodes.OrderBy(n => n.Label)) { <option value="@n.Label"></option> } }
+                </datalist>
+            </div>
+            @if (_pathMsg != null) { <div class="alert alert-warning py-2 small">@_pathMsg</div> }
+            @if (_path != null)
+            {
+                <div class="alert alert-success py-2 small">
+                    <strong>Шлях</strong> (довжина d = Σ 1/w = @_pathLen.ToString("F3", CultureInfo.InvariantCulture), кроків: @(_path.Count - 1)):
+                    @for (var i = 0; i < _path.Count; i++)
+                    {
+                        <span>@_path[i].Label</span>@if (i + 1 < _path.Count) { <span class="mx-1">→ <small class="text-muted">(w=@_pathW[i].ToString("F2", CultureInfo.InvariantCulture))</small> →</span> }
+                    }
+                </div>
+            }
+            <div id="graphCanvas"></div>
+            <div class="small mt-2">
+                @if (_color == "lang")
+                {
+                    <span class="me-3"><span class="legend-dot" style="background:#2f6fdb"></span>українська</span>
+                    <span class="me-3"><span class="legend-dot" style="background:#e8a317"></span>англійська</span>
+                    <span class="me-3"><span class="legend-dot" style="background:#2aa56b"></span>обидві мови</span>
+                }
+                <span class="text-muted">Розмір вершини — зважений степінь.</span>
+            </div>
+        </div>
+
+        <div class="row g-3 mb-5">
+            <div class="col-lg-7">
+                <div class="card p-3 h-100">
+                    <div class="d-flex flex-wrap gap-3 align-items-end mb-2">
+                        <h5 class="mb-0 me-auto">Частота ключових слів</h5>
+                        <div>
+                            <label class="form-label small mb-0">Мова</label>
+                            <select class="form-select form-select-sm" @bind="_lang" @bind:after="LoadFreq">
+                                <option value="">усі</option><option value="uk">uk</option><option value="en">en</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="form-label small mb-0">Топ</label>
+                            <select class="form-select form-select-sm" @bind="_top" @bind:after="LoadFreq">
+                                <option value="15">15</option><option value="30">30</option><option value="60">60</option><option value="150">150</option>
+                            </select>
+                        </div>
+                    </div>
+                    @if (_freq != null)
+                    {
+                        <div class="chart-box" style="height:@(Math.Max(240, _freq.Items.Count * 22 + 60))px"><canvas id="chartFreq"></canvas></div>
+                    }
+                </div>
+            </div>
+            <div class="col-lg-5">
+                <div class="card p-3 mb-3">
+                    <h6>Скільки понять зустрічається у k статтях</h6>
+                    <div class="chart-box" style="height:200px"><canvas id="chartHist"></canvas></div>
+                    <div class="small text-muted">Більшість понять зустрічаються в 1–2 статтях (довгий хвіст); небагато — часто.</div>
+                </div>
+                <div class="card p-3">
+                    <h6>Таблиця</h6>
+                    @if (_freq != null)
+                    {
+                        <div style="max-height:340px; overflow:auto">
+                            <table class="table table-sm mb-0">
+                                <thead class="table-light"><tr><th>Поняття</th><th>Статей</th><th>%</th><th>uk</th><th>en</th><th>Згад.</th></tr></thead>
+                                <tbody>
+                                    @foreach (var f in _freq.Items)
+                                    {
+                                        <tr style="cursor:pointer" @onclick="() => Focus(f.Label)">
+                                            <td><a href="concepts/@f.Id" @onclick:stopPropagation="true">@f.Label</a></td>
+                                            <td>@f.Articles</td>
+                                            <td>@((f.Share * 100).ToString("F0", CultureInfo.InvariantCulture))</td>
+                                            <td>@f.Uk</td><td>@f.En</td><td>@f.Mentions</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private List<RunRow> _runs = new();
+    private GraphDb? _graph;
+    private FreqDto? _freq;
+    private int _runId, _top = 30;
+    private double _minWeight;
+    private string _color = "community", _lang = "";
+    private bool _labels = true, _failed, _drawGraph, _drawFreq;
+
+    [SupplyParameterFromQuery(Name = "run")] public int? RunQuery { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _runs = await Api.GetRunsAsync();
+            if (_runs.Count == 0) return;
+            _runId = RunQuery.HasValue && _runs.Any(r => r.Id == RunQuery) ? RunQuery.Value : _runs[0].Id;
+            await LoadGraph(); await LoadFreq();
+        }
+        catch { _failed = true; }
+    }
+
+    private async Task SelectRun(int id) { _runId = id; await LoadGraph(); await LoadFreq(); }
+
+    private async Task LoadGraph() { _graph = await Api.GetGraphAsync(_runId, _minWeight, 3000); _drawGraph = true; }
+    private async Task LoadFreq() { _freq = await Api.GetFrequencyAsync(_runId, _top, _lang); _drawFreq = true; }
+    private Task DrawGraph() { _drawGraph = true; return Task.CompletedTask; }
+    private string _pathA = "", _pathB = "";
+    private string? _pathMsg;
+    private List<GraphNodeDb>? _path;
+    private List<double> _pathW = new();
+    private double _pathLen;
+
+    /// <summary>Дейкстра за відстанню d = 1/w (ребра графа — неорієнтовані).</summary>
+    private async Task FindPath()
+    {
+        _path = null; _pathMsg = null;
+        if (_graph == null) return;
+        var a = _graph.Nodes.FirstOrDefault(n => string.Equals(n.Label, _pathA.Trim(), StringComparison.OrdinalIgnoreCase));
+        var b = _graph.Nodes.FirstOrDefault(n => string.Equals(n.Label, _pathB.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (a == null || b == null) { _pathMsg = "Оберіть обидва поняття зі списку підказок."; return; }
+        var adj = new Dictionary<int, List<(int To, double W)>>();
+        foreach (var e in _graph.Edges.Where(e => e.W > 0))
+        {
+            if (!adj.TryGetValue(e.S, out var l1)) adj[e.S] = l1 = new();
+            if (!adj.TryGetValue(e.T, out var l2)) adj[e.T] = l2 = new();
+            l1.Add((e.T, e.W)); l2.Add((e.S, e.W));
+        }
+        var dist = new Dictionary<int, double> { [a.Id] = 0 };
+        var prev = new Dictionary<int, int>();
+        var pq = new PriorityQueue<int, double>(); pq.Enqueue(a.Id, 0);
+        var done = new HashSet<int>();
+        while (pq.TryDequeue(out var u, out var du))
+        {
+            if (!done.Add(u)) continue;
+            if (u == b.Id) break;
+            if (!adj.TryGetValue(u, out var nb)) continue;
+            foreach (var (v, w) in nb)
+            {
+                var nd = du + 1.0 / w;
+                if (!dist.TryGetValue(v, out var dv) || nd < dv) { dist[v] = nd; prev[v] = u; pq.Enqueue(v, nd); }
+            }
+        }
+        if (!dist.ContainsKey(b.Id)) { _pathMsg = $"Шляху між «{a.Label}» і «{b.Label}» немає: вони в різних компонентах графа (зменште мінімальну вагу ребра або перевірте режим зіставлення)."; return; }
+        var ids = new List<int> { b.Id };
+        while (ids[^1] != a.Id) ids.Add(prev[ids[^1]]);
+        ids.Reverse();
+        var byId = _graph.Nodes.ToDictionary(n => n.Id);
+        _path = ids.Select(i => byId[i]).ToList();
+        _pathLen = dist[b.Id];
+        _pathW = new();
+        for (var i = 0; i + 1 < ids.Count; i++)
+            _pathW.Add(_graph.Edges.Where(e => (e.S == ids[i] && e.T == ids[i + 1]) || (e.S == ids[i + 1] && e.T == ids[i])).Max(e => e.W));
+        try { await JS.InvokeVoidAsync("kw.highlightPath", JsonSerializer.Serialize(ids)); } catch { }
+    }
+
+    private async Task Fit() { try { await JS.InvokeVoidAsync("kw.fit"); } catch { } }
+    private async Task Focus(string label) { try { await JS.InvokeVoidAsync("kw.focusNode", label); } catch { } }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        try
+        {
+            if (_drawGraph && _graph != null)
+            {
+                _drawGraph = false;
+                var inv = CultureInfo.InvariantCulture;
+                var nodes = _graph.Nodes.Select(n => new
+                {
+                    id = n.Id, label = n.Label,
+                    title = n.Label + "\nстатей: " + n.Df + " · спільнота " + n.Community + " · зваж. степінь " + n.WeightedDegree.ToString("F2", inv),
+                    value = Math.Round(n.WeightedDegree, 3), community = n.Community, lang = n.Lang
+                });
+                var edges = _graph.Edges.Select(e => new { s = e.S, t = e.T, w = Math.Round(e.W, 4) });
+                await JS.InvokeVoidAsync("kw.graph", "graphCanvas", JsonSerializer.Serialize(nodes), JsonSerializer.Serialize(edges), _color, _labels);
+            }
+            if (_drawFreq && _freq != null)
+            {
+                _drawFreq = false;
+                await JS.InvokeVoidAsync("kw.barStack", "chartFreq",
+                    JsonSerializer.Serialize(_freq.Items.Select(i => i.Label)),
+                    JsonSerializer.Serialize(_freq.Items.Select(i => i.Uk)),
+                    JsonSerializer.Serialize(_freq.Items.Select(i => i.En)));
+                await JS.InvokeVoidAsync("kw.barAuto", "chartHist",
+                    JsonSerializer.Serialize(_freq.Histogram.Select(h => h.Articles.ToString())),
+                    JsonSerializer.Serialize(_freq.Histogram.Select(h => h.Concepts)), "Понять");
+            }
+        }
+        catch (JSException) { }
+        catch (InvalidOperationException) { }
+    }
+}

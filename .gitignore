@@ -1,0 +1,21 @@
+# .NET
+bin/
+obj/
+.vs/
+*.user
+# дані, що генеруються під час роботи
+KeywordGraph.Api/jobs/
+KeywordGraph.Api/hf_cache/
+KeywordGraph.Api/corpus/
+# Python
+__pycache__/
+*.pyc
+engine/.venv/
+.venv/
+# корпус PDF (великі файли; ліцензії) і результати
+corpus/**/*.pdf
+engine/outputs/
+# ОС / редактори
+.DS_Store
+Thumbs.db
+.idea/

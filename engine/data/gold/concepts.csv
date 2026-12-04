@@ -1,0 +1,30 @@
+concept_id,uk,en,topic
+c01,теорія графів,graph theory,graphs
+c02,зважений граф,weighted graph,graphs
+c03,центральність посередництва,betweenness centrality,graphs
+c04,найкоротший шлях,shortest path,graphs
+c05,зважений степінь,weighted degree,graphs
+c06,виявлення спільнот,community detection,communities
+c07,алгоритм Лувена,Louvain algorithm,communities
+c08,модулярність,modularity,communities
+c09,тематичні спільноти,thematic communities,communities
+c10,тематична структура,thematic structure,communities
+c11,виділення ключових слів,keyword extraction,extraction
+c12,TF-IDF,TF-IDF,extraction
+c13,лематизація,lemmatization,extraction
+c14,наукова стаття,scientific article,extraction
+c15,граф ключових слів,keyword graph,extraction
+c16,співпоява,co-occurrence,extraction
+c17,коефіцієнт Жаккара,Jaccard coefficient,extraction
+c18,авторські ключові слова,author keywords,extraction
+c19,алгоритм RAKE,RAKE algorithm,extraction
+c20,алгоритм YAKE,YAKE algorithm,extraction
+c21,KeyBERT,KeyBERT,extraction
+c22,точність і повнота,precision and recall,extraction
+c23,векторне представлення,word embedding,multilingual
+c24,косинусна подібність,cosine similarity,multilingual
+c25,нейронна мережа,neural network,multilingual
+c26,семантична близькість,semantic similarity,multilingual
+c27,багатомовний корпус,multilingual corpus,multilingual
+c28,машинний переклад,machine translation,multilingual
+c29,зіставлення ключових слів,keyword matching,multilingual

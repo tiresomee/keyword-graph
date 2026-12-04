@@ -1,0 +1,14 @@
+Scientific Bulletin (demo corpus), 2024, No. 1
+Community detection in graphs
+
+Abstract
+Community detection splits a network into groups of closely connected vertices. The Louvain algorithm maximizes modularity and works well on large graphs. Modularity shows how strongly edges are concentrated inside communities compared with a random graph. In this study community detection is applied to a keyword graph, and every community corresponds to a separate subtopic. Thematic communities help to understand the structure of a scientific field.
+
+Keywords: community detection; Louvain algorithm; modularity; thematic communities
+
+References
+1. Blondel V. et al. Fast unfolding of communities in large networks. 2008.
+2. Rose S. et al. Automatic keyword extraction from individual documents. 2010.
+3. Grootendorst M. KeyBERT: Minimal keyword extraction with BERT. 2020.
+
+Scientific Bulletin (demo corpus), 2024, No. 1

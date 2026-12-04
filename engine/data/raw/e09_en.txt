@@ -1,0 +1,14 @@
+Scientific Bulletin (demo corpus), 2024, No. 1
+Modularity and communities
+
+Abstract
+Modularity measures the quality of a partition of a graph into communities. The Louvain algorithm and the Leiden algorithm optimize modularity. In a keyword graph, thematic communities represent subtopics of a scientific field. Community detection is more stable when edges with low weight are removed.
+
+Keywords: modularity; Louvain algorithm; Leiden algorithm; community detection
+
+References
+1. Blondel V. et al. Fast unfolding of communities in large networks. 2008.
+2. Rose S. et al. Automatic keyword extraction from individual documents. 2010.
+3. Grootendorst M. KeyBERT: Minimal keyword extraction with BERT. 2020.
+
+Scientific Bulletin (demo corpus), 2024, No. 1

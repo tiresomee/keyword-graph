@@ -1,0 +1,263 @@
+@page "/compare"
+@inject AnalysisService Api
+@inject IJSRuntime JS
+@using System.Globalization
+
+<PageTitle>Порівняння методик</PageTitle>
+
+<div class="container-xl">
+    <h1 class="h3 mb-1">⚖️ Порівняння методик</h1>
+    <p class="text-muted">
+        Усі порівняння з вашого опису в одному місці: методи виділення ключових слів, режими багатомовного зіставлення,
+        способи зважування ребер та алгоритми спільнот. Дані беруться з бази даних для вибраного запуску.
+    </p>
+
+    @if (_failed)
+    {
+        <div class="alert alert-danger">Не вдалося отримати дані з API/БД.</div>
+    }
+    else if (_runs.Count == 0)
+    {
+        <div class="alert alert-info">У базі ще немає запусків. <a href="">Запустіть аналіз</a>.</div>
+    }
+    else
+    {
+        <div class="card p-3 mb-3">
+            <div class="row g-2 align-items-end">
+                <div class="col-md-5">
+                    <label class="form-label small mb-0">Запуск</label>
+                    <select class="form-select form-select-sm" @bind="_runId" @bind:after="LoadRun">
+                        @foreach (var r in _runs) { <option value="@r.Id">№@r.Id · @r.Corpus · @r.CreatedAt.ToLocalTime().ToString("dd.MM HH:mm")</option> }
+                    </select>
+                </div>
+                <div class="col-md-7 small">
+                    @if (_summary != null)
+                    {
+                        <span class="me-3">Обрано системою: метод <strong>@S("extractor")</strong>, режим <strong>@S("mode")</strong>, ваги <strong>@S("weight")</strong></span>
+                        <span class="me-3">K = @S("K")</span>
+                        <span class="me-3">ембединги: @S("embedder")</span>
+                    }
+                </div>
+            </div>
+            @if (_summary != null && S("embedder").StartsWith("cllsi"))
+            {
+                <div class="alert alert-warning py-2 mt-2 mb-0 small">
+                    Цей запуск використав <strong>запасний офлайн-варіант</strong> векторів (CL-LSI), а не SBERT. Порівняння з ним не можна подавати як результат дослідження.
+                </div>
+            }
+            @if (_summary != null && S("translator").ToLowerInvariant().Contains("glossary"))
+            {
+                <div class="alert alert-warning py-2 mt-2 mb-0 small">
+                    У цьому запуску переклад зробив <strong>простий глосарій</strong>, а не MarianMT. Режими «переклад» і «комбінований» тоді слабші, їх порівняння не можна подавати як результат дослідження.
+                </div>
+            }
+        </div>
+
+        <!-- 1. Методи виділення -->
+        <div class="card p-3 mb-3">
+            <h5>1. Методи виділення ключових слів: TF-IDF, YAKE, RAKE, KeyBERT</h5>
+            <div class="small text-muted mb-2">Оцінка проти авторських ключових слів. Метрики: Precision@K, Recall@K, F1@K, усереднені за статтями.</div>
+            @if (Extraction.Count == 0)
+            {
+                <div class="alert alert-info mb-0">Немає даних: у статтях не знайдено авторських ключових слів (рядок «Ключові слова:» чи metadata.csv).</div>
+            }
+            else
+            {
+                <div class="d-flex gap-3 mb-2">
+                    <div><label class="form-label small mb-0">K</label>
+                        <select class="form-select form-select-sm" @bind="_k" @bind:after="Redraw">
+                            @foreach (var k in ExtractionKs) { <option value="@k">@k</option> }
+                        </select></div>
+                    <div><label class="form-label small mb-0">Збіг</label>
+                        <select class="form-select form-select-sm" @bind="_match" @bind:after="Redraw">
+                            <option value="strict">точний</option><option value="lenient">частковий</option>
+                        </select></div>
+                </div>
+                <div class="chart-box"><canvas id="cmpExtraction"></canvas></div>
+                @if (BestExtraction != null) { <div class="small mt-2">Найкращий за F1@@K: <strong>@BestExtraction.Name</strong> (F1 = @Fmt(BestExtraction.F1)).</div> }
+            }
+        </div>
+
+        <!-- 2. Режими зіставлення -->
+        <div class="card p-3 mb-3">
+            <h5>2. Режими багатомовного зіставлення: вимкнено / переклад / embeddings / комбінований</h5>
+            <div class="small text-muted mb-2">Оцінка на наборі пар D<sub>bi</sub> (позитивні пари й «близькі, але різні»), тестова частина.</div>
+            @if (Matching.Count == 0)
+            {
+                <div class="alert alert-info mb-0">Немає даних: потрібні еталонні поняття (concepts.csv).</div>
+            }
+            else
+            {
+                <div class="chart-box"><canvas id="cmpMatching"></canvas></div>
+                <table class="table table-sm mt-2 mb-0">
+                    <thead class="table-light"><tr><th>Режим</th><th>P</th><th>R</th><th>F1</th></tr></thead>
+                    <tbody>@foreach (var m in Matching) { <tr><td>@m.Name</td><td>@Fmt(m.Precision)</td><td>@Fmt(m.Recall)</td><td>@Fmt(m.F1)</td></tr> }</tbody>
+                </table>
+            }
+        </div>
+
+        <!-- 3. Ваги ребер -->
+        <div class="card p-3 mb-3">
+            <h5>3. Способи зважування ребер: кількість, Жаккар, NPMI, косинус, комбінована</h5>
+            <div class="small text-muted mb-2">Оцінка ребер за розміткою пар (експертні пари або теми), тестова частина. Показано для вибраного режиму зіставлення.</div>
+            @if (Edges.Count == 0)
+            {
+                <div class="alert alert-info mb-0">Немає даних: потрібні еталонні поняття (concepts.csv).</div>
+            }
+            else
+            {
+                <div class="mb-2"><label class="form-label small mb-0">Режим зіставлення</label>
+                    <select class="form-select form-select-sm w-auto" @bind="_wmode" @bind:after="Redraw">
+                        @foreach (var m in EdgeModes) { <option value="@m">@m</option> }
+                    </select></div>
+                <div class="chart-box"><canvas id="cmpEdges"></canvas></div>
+                <table class="table table-sm mt-2 mb-0">
+                    <thead class="table-light"><tr><th>Вага</th><th>P</th><th>R</th><th>F1</th></tr></thead>
+                    <tbody>@foreach (var m in Edges.Where(e => e.Variant == _wmode)) { <tr><td>@m.Name</td><td>@Fmt(m.Precision)</td><td>@Fmt(m.Recall)</td><td>@Fmt(m.F1)</td></tr> }</tbody>
+                </table>
+            }
+        </div>
+
+        <!-- 4. Спільноти -->
+        <div class="card p-3 mb-3">
+            <h5>4. Алгоритми спільнот: Louvain і Leiden</h5>
+            @if (Communities.Count == 0)
+            {
+                <div class="alert alert-info mb-0">Немає даних про спільноти для цього запуску.</div>
+            }
+            else
+            {
+                <table class="table table-sm mb-0">
+                    <thead class="table-light"><tr><th>Алгоритм</th><th>Спільнот</th><th>Модулярність Q</th></tr></thead>
+                    <tbody>
+                        @foreach (var c in Communities)
+                        {
+                            <tr><td>@c.Algorithm @(c.Algorithm == S("community_algorithm") ? "← використано" : "")</td>
+                                <td>@(c.Available ? c.Count.ToString() : "—")</td>
+                                <td>@(c.Available ? c.Q.ToString("F4", CultureInfo.InvariantCulture) : "недоступний (встановіть leidenalg та igraph)")</td></tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+
+        <!-- 5. Усі запуски -->
+        <div class="card p-3 mb-5">
+            <h5>5. Порівняння запусків між собою</h5>
+            <div class="table-responsive">
+                <table class="table table-sm table-hover mb-0">
+                    <thead class="table-light"><tr><th>№</th><th>Корпус</th><th>Метод</th><th>Режим</th><th>Ваги</th><th>K</th><th>Вершин</th><th>Ребер</th><th>Спільнот</th><th>Q</th><th>NMI</th></tr></thead>
+                    <tbody>
+                        @foreach (var r in _runs)
+                        {
+                            <tr class="@(r.Id == _runId ? "table-active" : "")">
+                                <td>@r.Id</td><td>@r.Corpus</td><td>@r.Extractor</td><td>@r.Mode</td><td>@r.Weight</td><td>@r.K</td>
+                                <td>@r.NodesCount</td><td>@r.EdgesCount</td><td>@r.CommunitiesCount</td>
+                                <td>@(r.Modularity?.ToString("F3", CultureInfo.InvariantCulture) ?? "—")</td>
+                                <td>@(r.Nmi?.ToString("F3", CultureInfo.InvariantCulture) ?? "—")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <div class="small text-muted mt-1">Запускайте аналіз з різними параметрами (метод, режим, вага, алгоритм спільнот) — тут їх видно разом.</div>
+        </div>
+    }
+</div>
+
+@code {
+    private List<RunRow> _runs = new();
+    private List<MetricDb> _metrics = new();
+    private Dictionary<string, JsonElement>? _summary;
+    private int _runId, _k = 5;
+    private string _match = "strict", _wmode = "combined";
+    private bool _failed, _draw;
+
+    private record CommRow(string Algorithm, bool Available, int Count, double Q);
+
+    private List<MetricDb> Extraction => _metrics.Where(m => m.Stage == "extraction").ToList();
+    private List<MetricDb> Matching => _metrics.Where(m => m.Stage == "matching").ToList();
+    private List<MetricDb> Edges => _metrics.Where(m => m.Stage == "edges").ToList();
+    private List<int> ExtractionKs => Extraction.Select(m => int.Parse(m.Variant.Split(';')[0].Replace("K=", ""))).Distinct().OrderBy(x => x).ToList();
+    private List<string> EdgeModes => Edges.Select(m => m.Variant).Distinct().ToList();
+    private List<MetricDb> CurExtraction => Extraction.Where(m => m.Variant == $"K={_k};{_match}").ToList();
+    private MetricDb? BestExtraction => CurExtraction.OrderByDescending(m => m.F1 ?? 0).FirstOrDefault();
+
+    private List<CommRow> Communities
+    {
+        get
+        {
+            var l = new List<CommRow>();
+            if (_summary == null || !_summary.TryGetValue("community_comparison", out var arr) || arr.ValueKind != JsonValueKind.Array) return l;
+            foreach (var e in arr.EnumerateArray())
+            {
+                var avail = e.TryGetProperty("available", out var a) && a.ValueKind == JsonValueKind.True;
+                l.Add(new CommRow(e.GetProperty("algorithm").GetString() ?? "", avail,
+                    avail && e.TryGetProperty("communities", out var c) ? c.GetInt32() : 0,
+                    avail && e.TryGetProperty("modularity_Q", out var q) && q.ValueKind == JsonValueKind.Number ? q.GetDouble() : 0));
+            }
+            return l;
+        }
+    }
+
+    private string S(string key) =>
+        _summary != null && _summary.TryGetValue(key, out var v) ? (v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : v.ToString()) : "";
+    private static string Fmt(double? v) => v?.ToString("F3", CultureInfo.InvariantCulture) ?? "—";
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _runs = await Api.GetRunsAsync();
+            if (_runs.Count == 0) return;
+            _runId = _runs[0].Id;
+            await LoadRun();
+        }
+        catch { _failed = true; }
+    }
+
+    private async Task LoadRun()
+    {
+        _metrics = await Api.GetMetricsAsync(_runId);
+        _summary = await Api.GetRunSummaryAsync(_runId);
+        if (ExtractionKs.Count > 0 && !ExtractionKs.Contains(_k)) _k = ExtractionKs[0];
+        var modes = EdgeModes;
+        if (modes.Count > 0 && !modes.Contains(_wmode)) _wmode = modes.Contains(S("mode")) ? S("mode") : modes[0];
+        _draw = true;
+    }
+
+    private Task Redraw() { _draw = true; return Task.CompletedTask; }
+
+    private static object[] Sets(IEnumerable<MetricDb> rows, string a, string b, string c)
+    {
+        var l = rows.ToList();
+        return new object[]
+        {
+            new { label = a, data = l.Select(m => Math.Round(m.Precision ?? 0, 4)).ToList() },
+            new { label = b, data = l.Select(m => Math.Round(m.Recall ?? 0, 4)).ToList() },
+            new { label = c, data = l.Select(m => Math.Round(m.F1 ?? 0, 4)).ToList() },
+        };
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_draw) return;
+        _draw = false;
+        try
+        {
+            var ex = CurExtraction;
+            if (ex.Count > 0)
+                await JS.InvokeVoidAsync("kw.bar", "cmpExtraction", JsonSerializer.Serialize(ex.Select(m => m.Name)),
+                    JsonSerializer.Serialize(Sets(ex, "Precision@K", "Recall@K", "F1@K")), $"Методи виділення, K={_k}, збіг: {_match}");
+            if (Matching.Count > 0)
+                await JS.InvokeVoidAsync("kw.bar", "cmpMatching", JsonSerializer.Serialize(Matching.Select(m => m.Name)),
+                    JsonSerializer.Serialize(Sets(Matching, "Precision", "Recall", "F1")), "Режими зіставлення мов (тест)");
+            var ed = Edges.Where(e => e.Variant == _wmode).ToList();
+            if (ed.Count > 0)
+                await JS.InvokeVoidAsync("kw.bar", "cmpEdges", JsonSerializer.Serialize(ed.Select(m => m.Name)),
+                    JsonSerializer.Serialize(Sets(ed, "Precision", "Recall", "F1")), $"Ваги ребер (режим «{_wmode}», тест)");
+        }
+        catch (JSException) { }
+        catch (InvalidOperationException) { }
+    }
+}

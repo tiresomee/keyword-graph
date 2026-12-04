@@ -1,0 +1,14 @@
+Scientific Bulletin (demo corpus), 2024, No. 1
+Graph measures of concept networks
+
+Abstract
+Graph theory is widely used for the analysis of complex networks. A weighted graph makes it possible to take into account the strength of links between vertices. In this work a weighted graph of scientific concepts is built and its structure is studied. Betweenness centrality helps to find vertices that connect different parts of the network. The shortest path between vertices is computed using a distance inversely proportional to the edge weight. The results show that the graph contains several dense groups of concepts.
+
+Keywords: graph theory; weighted graph; betweenness centrality; shortest path
+
+References
+1. Blondel V. et al. Fast unfolding of communities in large networks. 2008.
+2. Rose S. et al. Automatic keyword extraction from individual documents. 2010.
+3. Grootendorst M. KeyBERT: Minimal keyword extraction with BERT. 2020.
+
+Scientific Bulletin (demo corpus), 2024, No. 1

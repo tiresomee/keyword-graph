@@ -1,0 +1,14 @@
+Scientific Bulletin (demo corpus), 2024, No. 1
+Semantic closeness of concepts
+
+Abstract
+Word embedding makes it possible to estimate the semantic similarity of concepts. Cosine similarity between vectors shows how similar two keywords are in meaning. A neural network is trained on large text corpora and produces embeddings for words and phrases. Cosine similarity allows linking keywords that are close in meaning even when they do not appear in the same article.
+
+Keywords: word embedding; cosine similarity; neural network; semantic similarity
+
+References
+1. Blondel V. et al. Fast unfolding of communities in large networks. 2008.
+2. Rose S. et al. Automatic keyword extraction from individual documents. 2010.
+3. Grootendorst M. KeyBERT: Minimal keyword extraction with BERT. 2020.
+
+Scientific Bulletin (demo corpus), 2024, No. 1

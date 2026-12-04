@@ -1,0 +1,14 @@
+Scientific Bulletin (demo corpus), 2024, No. 1
+Translation and embeddings for keyword matching
+
+Abstract
+Machine translation of keywords is a simple way to match languages, but translation errors reduce the quality. Embeddings in a multilingual space compare phrases directly. A combined method uses string similarity of normalized forms together with cosine similarity. Matching quality is measured by precision, recall and F1.
+
+Keywords: machine translation; word embedding; cosine similarity; keyword matching
+
+References
+1. Blondel V. et al. Fast unfolding of communities in large networks. 2008.
+2. Rose S. et al. Automatic keyword extraction from individual documents. 2010.
+3. Grootendorst M. KeyBERT: Minimal keyword extraction with BERT. 2020.
+
+Scientific Bulletin (demo corpus), 2024, No. 1

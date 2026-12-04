@@ -1,0 +1,286 @@
+@page "/authors"
+@inject AnalysisService Api
+@inject IJSRuntime JS
+@using System.Globalization
+
+<PageTitle>Співавторство</PageTitle>
+
+<div class="container-xl">
+    <h1 class="h3 mb-1">👥 Граф співавторства</h1>
+    <p class="text-muted">
+        Вершина — автор. Ребро з'єднує двох авторів, які мають <strong>спільні статті</strong>, а його вага w(a,b) — кількість таких статей:
+        <span class="tex" data-tex="w(a,b)=\bigl|\{\,p:\ a\in \text{Авт}(p)\ \wedge\ b\in \text{Авт}(p)\,\}\bigr|"></span>.
+        Кольором позначено групи авторів, пов'язаних ланцюжками співавторства (компоненти зв'язності).
+    </p>
+
+    @if (_failed)
+    {
+        <div class="alert alert-danger">Не вдалося отримати дані з API/БД.</div>
+    }
+    else
+    {
+        <div class="card p-3 mb-3">
+            <div class="row g-2 align-items-end">
+                <div class="col-md-4">
+                    <label class="form-label small mb-0">Корпус</label>
+                    <select class="form-select form-select-sm" @bind="_corpusId" @bind:after="Load">
+                        <option value="0">усі корпуси</option>
+                        @foreach (var c in _corpora) { <option value="@c.Id">@c.Name (@c.Articles)</option> }
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small mb-0">Мін. спільних статей для ребра</label>
+                    <input type="number" min="1" max="50" class="form-control form-control-sm" @bind="_minShared" @bind:after="Load" />
+                </div>
+                <div class="col-md-3">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="iso" @bind="_showIsolated" @bind:after="Redraw" />
+                        <label class="form-check-label small" for="iso">показувати авторів без співавторів на графі</label>
+                    </div>
+                </div>
+                <div class="col-md-2 d-flex gap-2">
+                    <button class="btn btn-sm btn-outline-secondary" @onclick="Fit">⤢ вмістити</button>
+                </div>
+            </div>
+            @if (_corpusId != 0)
+            {
+                <div class="mt-2 small">
+                    Автори визначаються з шапки статті або з колонки <code>authors</code> у <code>metadata.csv</code>, їх можна виправити на сторінці «Статті».
+                    <button class="btn btn-sm btn-outline-primary py-0 ms-1" disabled="@_busy" @onclick="ExtractAuthors">витягнути авторів зі статей корпусу</button>
+                    <a class="ms-2" href="@Api.CorpusExportUrl(_corpusId)">⬇ експорт корпусу (ZIP)</a>
+                </div>
+            }
+            @if (_msg != null) { <div class="alert alert-success py-2 small mt-2 mb-0">@_msg</div> }
+            @if (_err != null) { <div class="alert alert-danger py-2 small mt-2 mb-0">@_err</div> }
+        </div>
+
+        @if (_g == null)
+        {
+            <p>Завантаження…</p>
+        }
+        else if (_g.Stats.Authors == 0)
+        {
+            <div class="alert alert-info">
+                Авторів у базі ще немає. Що можна зробити:
+                <ul class="mb-0">
+                    <li>обрати корпус і натиснути «витягнути авторів зі статей корпусу» (читаються шапки статей);</li>
+                    <li>або запустити аналіз ще раз — автори витягуються автоматично;</li>
+                    <li>або вказати авторів у <code>metadata.csv</code> (колонка <code>authors</code>, імена через «;») чи вручну на сторінці «Статті».</li>
+                </ul>
+            </div>
+        }
+        else
+        {
+            <div class="row g-2 mb-3">
+                @Stat("Авторів", _g.Stats.Authors)
+                @Stat("Статей з авторами", $"{_g.Stats.Articles} із {_g.TotalArticles}")
+                @Stat("Спільних статей (≥2 авторів)", _g.Stats.JointArticles)
+                @Stat("Пар співавторів (ребер)", _g.Stats.Edges)
+                @Stat("Груп співавторів", _g.Stats.Components)
+                @Stat("Найбільша група", _g.Stats.LargestComponent)
+                @Stat("Авторів без співавторів", _g.Stats.Isolated)
+                @Stat("Макс. спільних статей у пари", _g.Stats.MaxShared)
+            </div>
+            @if (_g.WithoutAuthors > 0)
+            {
+                <div class="alert alert-warning py-2 small">У @_g.WithoutAuthors статтях автори не визначені — вони не враховані в графі. Виправити можна на сторінці «Статті».</div>
+            }
+
+            @if (_g.Edges.Count == 0)
+            {
+                <div class="alert alert-secondary">Спільних статей немає: усі автори публікувались окремо (або поріг «мін. спільних статей» завеликий).</div>
+            }
+            else
+            {
+                <div class="card p-3 mb-3">
+                    <div id="authorGraph" style="width:100%; height:620px; border:1px solid #d5e1ec; border-radius:1rem; background:#fff"></div>
+                    <div class="small text-muted mt-2">Розмір вершини — кількість статей автора; товщина й підпис ребра — кількість спільних статей. Наведіть курсор на ребро, щоб побачити їхні назви.</div>
+                </div>
+
+                <div class="card p-3 mb-3">
+                    <h5>Пари співавторів</h5>
+                    <div class="table-responsive" style="max-height:380px; overflow:auto">
+                        <table class="table table-sm align-middle mb-0">
+                            <thead class="table-light"><tr><th>Автор A</th><th>Автор B</th><th class="text-end">Спільних статей</th><th>Статті</th></tr></thead>
+                            <tbody>
+                                @foreach (var e in _g.Edges)
+                                {
+                                    <tr>
+                                        <td><a href="javascript:void(0)" @onclick="() => Select(e.S)">@Name(e.S)</a></td>
+                                        <td><a href="javascript:void(0)" @onclick="() => Select(e.T)">@Name(e.T)</a></td>
+                                        <td class="text-end fw-semibold">@e.W</td>
+                                        <td class="small">@string.Join("; ", e.Articles.Select(a => a.Title + (a.Year != null ? $" ({a.Year})" : "")))</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            }
+
+            <div class="row g-3 mb-5">
+                <div class="col-lg-7">
+                    <div class="card p-3 h-100">
+                        <h5>Автори</h5>
+                        <div class="table-responsive" style="max-height:420px; overflow:auto">
+                            <table class="table table-sm table-hover align-middle mb-0">
+                                <thead class="table-light"><tr><th>Автор</th><th class="text-end">Статей</th><th class="text-end">Співавторів</th><th class="text-end">Σ спільних</th><th class="text-end">Група</th></tr></thead>
+                                <tbody>
+                                    @foreach (var n in _g.Nodes)
+                                    {
+                                        <tr class="@(_sel?.Author.Id == n.Id ? "table-active" : "")" style="cursor:pointer" @onclick="() => Select(n.Id)">
+                                            <td>@n.Name</td><td class="text-end">@n.Articles</td><td class="text-end">@n.Coauthors</td>
+                                            <td class="text-end">@n.SharedTotal</td>
+                                            <td class="text-end">@(n.Coauthors == 0 ? "—" : (n.Component + 1).ToString())</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="small text-muted mt-1">Σ спільних — сума ваг усіх ребер автора (зважений степінь). Клік по рядку — деталі.</div>
+                    </div>
+                </div>
+                <div class="col-lg-5">
+                    @if (_sel != null)
+                    {
+                        <div class="card p-3 h-100">
+                            <div class="d-flex justify-content-between">
+                                <h5 class="mb-2">@_sel.Author.Name</h5>
+                                <button class="btn btn-sm btn-outline-secondary" @onclick="() => _sel = null">✕</button>
+                            </div>
+                            <div class="small fw-semibold">Статті (@_sel.Articles.Count)</div>
+                            <ul class="small">
+                                @foreach (var a in _sel.Articles) { <li><a href="articles?corpus=@(_corpusId == 0 ? "" : _corpusId.ToString())">@a.Title</a> <span class="text-muted">@a.Year · @a.Lang</span></li> }
+                            </ul>
+                            <div class="small fw-semibold">Співавтори (@_sel.Coauthors.Count)</div>
+                            @if (_sel.Coauthors.Count == 0) { <div class="small text-muted">немає</div> }
+                            else
+                            {
+                                <ul class="small">
+                                    @foreach (var c in _sel.Coauthors) { <li><a href="javascript:void(0)" @onclick="() => Select(c.Id)">@c.Name</a> — спільних статей: <strong>@c.Shared</strong></li> }
+                                </ul>
+                            }
+                            <hr class="my-2" />
+                            <div class="small fw-semibold">Виправити запис</div>
+                            <div class="input-group input-group-sm mb-2">
+                                <input class="form-control" @bind="_rename" />
+                                <button class="btn btn-outline-primary" @onclick="Rename">Перейменувати</button>
+                            </div>
+                            <div class="small text-muted mb-1">Це та сама людина, що й інший запис (різне написання)? Об'єднайте — усі статті перейдуть до обраного автора:</div>
+                            <div class="input-group input-group-sm">
+                                <select class="form-select" @bind="_mergeTo">
+                                    <option value="0">— оберіть, з ким об'єднати —</option>
+                                    @foreach (var n in _g.Nodes.Where(n => n.Id != _sel.Author.Id).OrderBy(n => n.Name)) { <option value="@n.Id">@n.Name</option> }
+                                </select>
+                                <button class="btn btn-outline-danger" disabled="@(_mergeTo == 0)" @onclick="Merge">Об'єднати</button>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    }
+</div>
+
+@code {
+    private List<CorpusDto> _corpora = new();
+    private CoGraphDto? _g;
+    private AuthorDetailDto? _sel;
+    private int _corpusId, _minShared = 1, _mergeTo;
+    private bool _showIsolated, _failed, _draw, _busy;
+    private string? _msg, _err, _rename;
+
+    [SupplyParameterFromQuery(Name = "corpus")] public int? CorpusQuery { get; set; }
+
+    private RenderFragment Stat(string label, object value) => @<div class="col-6 col-md-3 col-xl-3">
+        <div class="card p-2 text-center h-100"><div class="fs-4 fw-semibold">@value</div><div class="small text-muted">@label</div></div>
+    </div>;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _corpora = await Api.GetCorporaAsync();
+            if (CorpusQuery.HasValue && _corpora.Any(c => c.Id == CorpusQuery)) _corpusId = CorpusQuery.Value;
+            else if (_corpora.Count == 1) _corpusId = _corpora[0].Id;
+            await Load();
+        }
+        catch { _failed = true; }
+    }
+
+    private string Name(int id) => _g?.Nodes.FirstOrDefault(n => n.Id == id)?.Name ?? "?";
+
+    private async Task Load()
+    {
+        _err = null;
+        try
+        {
+            _g = await Api.GetAuthorsGraphAsync(_corpusId == 0 ? null : _corpusId, Math.Max(1, _minShared), true);
+            _failed = _g == null;
+            _sel = null;
+            _draw = true;
+        }
+        catch { _failed = true; }
+    }
+
+    private Task Redraw() { _draw = true; return Task.CompletedTask; }
+    private async Task Fit() { try { await JS.InvokeVoidAsync("kw.fit"); } catch { } }
+
+    private async Task Select(int id)
+    {
+        _sel = await Api.GetAuthorAsync(id);
+        _rename = _sel?.Author.Name; _mergeTo = 0; _err = null;
+    }
+
+    private async Task Rename()
+    {
+        if (_sel == null || string.IsNullOrWhiteSpace(_rename)) return;
+        try { await Api.RenameAuthorAsync(_sel.Author.Id, _rename); var id = _sel.Author.Id; await Load(); await Select(id); }
+        catch (Exception ex) { _err = ex.Message; }
+    }
+
+    private async Task Merge()
+    {
+        if (_sel == null || _mergeTo == 0) return;
+        try { var to = _mergeTo; await Api.MergeAuthorsAsync(_sel.Author.Id, to); await Load(); await Select(to); _msg = "Записи об'єднано."; }
+        catch (Exception ex) { _err = ex.Message; }
+    }
+
+    private async Task ExtractAuthors()
+    {
+        _busy = true; _err = null; _msg = null;
+        try
+        {
+            var r = await Api.ExtractAuthorsAsync(_corpusId, false);
+            _msg = $"Авторів додано для {r.Updated} із {r.Articles} статей" + (r.KeptExisting > 0 ? $" ({r.KeptExisting} вже мали авторів)" : "") +
+                   (r.NoAuthorsFound > 0 ? $"; у {r.NoAuthorsFound} статтях автори в шапці не знайдені — впишіть їх на сторінці «Статті»" : "") + ".";
+            await Load();
+        }
+        catch (Exception ex) { _err = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("kw.math");
+            if (!_draw || _g == null || _g.Edges.Count == 0) return;
+            _draw = false;
+            var inv = CultureInfo.InvariantCulture;
+            var nodes = _g.Nodes.Where(n => _showIsolated || n.Coauthors > 0).Select(n => new
+            {
+                id = n.Id, label = n.Name, component = n.Component, value = n.Articles,
+                title = n.Name + "\nстатей: " + n.Articles + " · співавторів: " + n.Coauthors + " · Σ спільних: " + n.SharedTotal + (n.Coauthors > 0 ? " · група " + (n.Component + 1) + " (" + n.ComponentSize + " авт.)" : "")
+            });
+            var edges = _g.Edges.Select(e => new
+            {
+                s = e.S, t = e.T, w = e.W,
+                title = Name(e.S) + " — " + Name(e.T) + "\nспільних статей: " + e.W + "\n" + string.Join("\n", e.Articles.Select(a => "• " + a.Title))
+            });
+            await JS.InvokeVoidAsync("kw.authorGraph", "authorGraph", JsonSerializer.Serialize(nodes), JsonSerializer.Serialize(edges));
+        }
+        catch (JSException) { }
+        catch (InvalidOperationException) { }
+    }
+}

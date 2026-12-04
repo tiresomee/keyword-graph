@@ -1,0 +1,180 @@
+@page "/methodology"
+@inject AnalysisService Api
+@inject IJSRuntime JS
+@using System.Globalization
+
+<PageTitle>Формули</PageTitle>
+
+<div class="container-xl">
+    <h1 class="h3 mb-1">∑ Методологія: формули та їх значення</h1>
+    <p class="text-muted">Усі величини, які рахує система. Нижче — калькулятор: підставте реальні числа з бази даних у формули ваги ребра.</p>
+
+    @foreach (var sec in Sections)
+    {
+        <div class="card p-3 mb-3">
+            <h5>@sec.Title</h5>
+            @foreach (var f in sec.Items)
+            {
+                <div class="mb-2">
+                    <div class="small text-muted">@f.Caption</div>
+                    <div class="tex" data-tex="@f.Tex" data-display="1"></div>
+                </div>
+            }
+        </div>
+    }
+
+    <div class="card p-3 mb-5">
+        <h5>🧮 Калькулятор ваги ребра на даних із БД</h5>
+        @if (_runs.Count == 0)
+        {
+            <p class="text-muted mb-0">Спочатку запустіть аналіз — у БД з'являться поняття.</p>
+        }
+        else
+        {
+            <div class="row g-2 align-items-end mb-2">
+                <div class="col-md-4">
+                    <label class="form-label small mb-0">Запуск</label>
+                    <select class="form-select form-select-sm" @bind="_runId">
+                        @foreach (var r in _runs) { <option value="@r.Id">№@r.Id · @r.Corpus</option> }
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small mb-0">id поняття A</label>
+                    <input type="number" class="form-control form-control-sm" @bind="_a" />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small mb-0">id поняття B</label>
+                    <input type="number" class="form-control form-control-sm" @bind="_b" />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small mb-0">α</label>
+                    <input type="number" step="0.1" min="0" max="1" class="form-control form-control-sm" @bind="_alpha" />
+                </div>
+                <div class="col-md-2"><button class="btn btn-sm btn-primary w-100" @onclick="Calc">Порахувати</button></div>
+            </div>
+            <div class="form-text mb-2">id понять дивіться на сторінці <a href="concepts">«Поняття»</a> (посилання в адресі).</div>
+            @if (_err != null) { <div class="alert alert-warning py-2">@_err</div> }
+            @if (_ex != null)
+            {
+                var n = _ex.N; var di = _ex.A.Df; var dj = _ex.B.Df; var nij = _ex.Nij;
+                <div class="small mb-2">«@_ex.A.Label» і «@_ex.B.Label»: N = @n, n<sub>i</sub> = @di, n<sub>j</sub> = @dj, n<sub>ij</sub> = @nij.</div>
+                <div class="tex" data-tex="@JaccardTex()" data-display="1"></div>
+                <div class="tex" data-tex="@NpmiTex()" data-display="1"></div>
+                @if (_ex.Cosine != null)
+                {
+                    <div class="tex" data-tex="@CombinedTex()" data-display="1"></div>
+                }
+                @if (_ex.Weight != null)
+                {
+                    <div class="small text-muted">Збережена в графі вага ребра: <strong>@_ex.Weight.Value.ToString("F4", CultureInfo.InvariantCulture)</strong></div>
+                }
+            }
+        }
+    </div>
+</div>
+
+@code {
+    private record Formula(string Caption, string Tex);
+    private record Section(string Title, Formula[] Items);
+
+    private static readonly Section[] Sections =
+    {
+        new("1. Виділення ключових слів", new[]
+        {
+            new Formula("Нормалізація рангу кандидата p у статті c (min–max; для YAKE шкала інвертується)",
+                @"r_{\mathrm{norm}}(p,c)=\frac{r(p,c)-\min_{q} r(q,c)}{\max_{q} r(q,c)-\min_{q} r(q,c)}"),
+            new Formula("TF-IDF (згладжена частота × обернена частота документа)",
+                @"\omega_{\mathrm{TFIDF}}(p,c)=\bigl(1+\ln f_{pc}\bigr)\cdot\ln\frac{N}{\mathrm{df}(p)}"),
+            new Formula("KeyBERT: косинусна близькість кандидата й документа в просторі векторів",
+                @"\omega_{\mathrm{KB}}(p,c)=\cos\bigl(\mathbf{e}_p,\mathbf{e}_c\bigr)=\frac{\mathbf{e}_p\cdot\mathbf{e}_c}{\lVert\mathbf{e}_p\rVert\,\lVert\mathbf{e}_c\rVert}"),
+            new Formula("Відбір Top-K", @"\mathrm{KW}_K(c)=\operatorname*{arg\,top\text{-}K}_{p\in P(c)}\ \omega(p,c)"),
+        }),
+        new("2. Зіставлення uk ↔ en", new[]
+        {
+            new Formula("Схожість форм f (укр.) і g (англ.): косинус векторів + рядкова близькість (Левенштейн)",
+                @"s(f,g)=\beta\Bigl(1-\frac{\mathrm{lev}(f,g)}{\max(|f|,|g|)}\Bigr)+(1-\beta)\max\bigl(0,\cos(\mathbf{e}_f,\mathbf{e}_g)\bigr)"),
+            new Formula("Взаємно найкраща пара (один-до-одного) із порогом τ",
+                @"(f,g)\in M\iff g=\arg\max_{g'}s(f,g')\ \wedge\ f=\arg\max_{f'}s(f',g)\ \wedge\ s(f,g)\ge\tau"),
+        }),
+        new("3. Вага ребра графа понять", new[]
+        {
+            new Formula("Коефіцієнт Жаккара", @"J_{ij}=\frac{n_{ij}}{n_i+n_j-n_{ij}}"),
+            new Formula("Поточкова взаємна інформація та її нормалізація", @"\mathrm{PMI}_{ij}=\ln\frac{n_{ij}\,N}{n_i\,n_j},\qquad \mathrm{NPMI}_{ij}=\frac{\mathrm{PMI}_{ij}}{-\ln\bigl(n_{ij}/N\bigr)}"),
+            new Formula("Комбінована вага (статистика співвживання + семантика)", @"w_{ij}=\alpha\max(\mathrm{NPMI}_{ij},0)+(1-\alpha)\max(\cos(\mathbf{e}_i,\mathbf{e}_j),0)"),
+            new Formula("Довжина ребра для найкоротших шляхів", @"d_{ij}=\frac{1}{w_{ij}}"),
+        }),
+        new("4. Аналіз графа", new[]
+        {
+            new Formula("Зважений степінь", @"s_i=\sum_{j}w_{ij}"),
+            new Formula("Посередництво (betweenness)", @"C_B(v)=\sum_{s\neq v\neq t}\frac{\sigma_{st}(v)}{\sigma_{st}}"),
+            new Formula("Модулярність спільнот (Louvain)", @"Q=\frac{1}{2m}\sum_{ij}\Bigl(w_{ij}-\frac{s_i s_j}{2m}\Bigr)\delta(c_i,c_j)"),
+            new Formula("Коефіцієнт участі: наскільки поняття «сполучає» різні спільноти", @"P_i=1-\sum_{c}\Bigl(\frac{s_{ic}}{s_i}\Bigr)^{2}"),
+        }),
+        new("5. Метрики якості", new[]
+        {
+            new Formula("Точність, повнота, F1", @"P=\frac{TP}{TP+FP},\quad R=\frac{TP}{TP+FN},\quad F_1=\frac{2PR}{P+R}"),
+            new Formula("NMI між спільнотами й еталонними темами", @"\mathrm{NMI}(U,V)=\frac{2\,I(U;V)}{H(U)+H(V)}"),
+        }),
+    };
+
+    private List<RunRow> _runs = new();
+    private int _runId, _a, _b;
+    private double _alpha = 0.5;
+    private ExampleDto? _ex;
+    private string? _err;
+    private bool _mathDirty = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { _runs = await Api.GetRunsAsync(); if (_runs.Count > 0) _runId = _runs[0].Id; } catch { }
+    }
+
+    private async Task Calc()
+    {
+        _err = null; _ex = null;
+        try { _ex = await Api.GetExampleAsync(_runId, _a, _b); }
+        catch { }
+        if (_ex == null) _err = "Не вдалося отримати дані: перевірте id понять (вони мають належати вибраному запуску).";
+        _mathDirty = true;
+    }
+
+    private static string F(double v) => v.ToString("0.####", CultureInfo.InvariantCulture);
+
+    private string JaccardTex()
+    {
+        var u = _ex!.A.Df + _ex.B.Df - _ex.Nij;
+        var j = u > 0 ? (double)_ex.Nij / u : 0;
+        return $@"J=\frac{{{_ex.Nij}}}{{{_ex.A.Df}+{_ex.B.Df}-{_ex.Nij}}}={F(j)}";
+    }
+
+    private double Npmi()
+    {
+        if (_ex!.Nij <= 0 || _ex.N <= 0) return 0;
+        var pij = (double)_ex.Nij / _ex.N;
+        var pmi = Math.Log(pij * _ex.N * _ex.N / ((double)_ex.A.Df * _ex.B.Df));
+        var den = -Math.Log(pij);
+        return den > 0 ? pmi / den : 1;
+    }
+
+    private string NpmiTex()
+    {
+        var pmi = _ex!.Nij > 0 ? Math.Log((double)_ex.Nij * _ex.N / ((double)_ex.A.Df * _ex.B.Df)) : double.NegativeInfinity;
+        return _ex.Nij > 0
+            ? $@"\mathrm{{PMI}}=\ln\frac{{{_ex.Nij}\cdot {_ex.N}}}{{{_ex.A.Df}\cdot {_ex.B.Df}}}={F(pmi)},\qquad \mathrm{{NPMI}}={F(Npmi())}"
+            : @"n_{ij}=0\ \Rightarrow\ \mathrm{NPMI}=-1";
+    }
+
+    private string CombinedTex()
+    {
+        var np = Math.Max(Npmi(), 0); var cs = Math.Max(_ex!.Cosine ?? 0, 0);
+        var w = _alpha * np + (1 - _alpha) * cs;
+        return $@"w={F(_alpha)}\cdot {F(np)}+{F(1 - _alpha)}\cdot {F(cs)}={F(w)}";
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_mathDirty) return;
+        _mathDirty = false;
+        try { await JS.InvokeVoidAsync("kw.math"); } catch (JSException) { } catch (InvalidOperationException) { }
+    }
+}

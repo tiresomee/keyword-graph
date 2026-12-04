@@ -1,0 +1,328 @@
+@page "/"
+@inject AnalysisService Api
+@inject NavigationManager Nav
+
+<PageTitle>Новий аналіз</PageTitle>
+
+<div class="container-xl">
+    <h1 class="h3 mb-1">📤 Новий аналіз</h1>
+    <p class="text-muted mb-4">
+        Завантажте українські та англійські наукові статті (PDF, HTML або TXT) — система виділить ключові слова,
+        зіставить їх між мовами, побудує граф і покаже результат.
+    </p>
+
+    @if (_error != null)
+    {
+        <div class="alert alert-danger shadow-sm">@_error</div>
+    }
+
+    <div class="row g-4">
+        <div class="col-lg-7">
+            <div class="card p-4 h-100">
+                <h5 class="mb-3">1. Статті</h5>
+                <div class="row g-2 mb-3">
+                    <div class="col-md-6">
+                        <label class="form-label small mb-0">Назва корпусу (у базі даних)</label>
+                        <input class="form-control form-control-sm" @bind="_form.CorpusName" @bind:event="oninput" />
+                        @if (ExistingFolder() is { } ef)
+                        {
+                            <div class="form-text text-success">Корпус уже збережено: @ef.Files файлів. Нові статті буде <strong>додано</strong> до нього, а аналіз піде по всьому корпусу.</div>
+                        }
+                        else
+                        {
+                            <div class="form-text">Нова назва — буде створено новий корпус. Завантажені файли зберігаються на диску назавжди.</div>
+                        }
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small mb-0">Або готова папка корпусу на сервері</label>
+                        <select class="form-select form-select-sm" @bind="_form.CorpusFolder" @bind:after="OnFolderChanged">
+                            <option value="">— лише файли, завантажені нижче —</option>
+                            @foreach (var f in _folders) { <option value="@f.Name">@f.Name (@f.Files файлів@(f.HasMetadata ? ", metadata" : ""))</option> }
+                        </select>
+                    </div>
+                </div>
+                <div class="dropzone mb-3">
+                    <div class="fs-2">📄</div>
+                    <div><strong>Натисніть або перетягніть файли сюди</strong></div>
+                    <div class="text-muted small">PDF, HTML, TXT · до 100 МБ кожен · мінімум 2 статті в корпусі (разом із вже збереженими)</div>
+                    <InputFile OnChange="OnFilesChanged" multiple accept=".pdf,.txt,.html,.htm" />
+                </div>
+
+                @if (_loading)
+                {
+                    <div class="alert alert-info py-2"><span class="spinner-border spinner-border-sm me-2"></span>@_loadMsg</div>
+                }
+                @if (_files.Count > 0)
+                {
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle">
+                            <thead class="table-light"><tr><th>Файл</th><th>Розмір</th><th style="width:150px">Мова</th><th></th></tr></thead>
+                            <tbody>
+                                @foreach (var f in _files)
+                                {
+                                    <tr>
+                                        <td class="text-break">@f.Name</td>
+                                        <td class="text-nowrap">@FormatSize(f.Size)</td>
+                                        <td>
+                                            <select class="form-select form-select-sm" @bind="f.Lang">
+                                                <option value="auto">авто</option>
+                                                <option value="uk">українська</option>
+                                                <option value="en">англійська</option>
+                                            </select>
+                                        </td>
+                                        <td><button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => Remove(f)">✕</button></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="small text-muted">
+                        Статті: uk — @_files.Count(x => x.Lang == "uk"), en — @_files.Count(x => x.Lang == "en"),
+                        авто — @_files.Count(x => x.Lang == "auto"). Якщо ім'я файлу закінчується на <code>_uk</code>/<code>_en</code> —
+                        мова береться з нього. Однакові імена до суфікса (<code>p01_uk</code>, <code>p01_en</code>) означають
+                        паралельну пару (покращує зіставлення мов).
+                    </div>
+                }
+            </div>
+        </div>
+
+        <div class="col-lg-5">
+            <div class="card p-4 h-100">
+                <h5 class="mb-3">2. Параметри</h5>
+
+                <div class="mb-3">
+                    <label class="form-label">Скільки ключових слів з статті (K)</label>
+                    <input type="number" class="form-control" min="1" max="50" @bind="_form.K" />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Метод виділення</label>
+                    <select class="form-select" @bind="_form.Method">
+                        <option value="auto">авто (найкращий за F1, якщо є еталон)</option>
+                        <option value="tfidf">TF-IDF</option>
+                        <option value="yake">YAKE</option>
+                        <option value="rake">RAKE</option>
+                        <option value="keybert">KeyBERT</option>
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Зіставлення мов</label>
+                    <select class="form-select" @bind="_form.Mode">
+                        <option value="auto">авто</option>
+                        <option value="off">вимкнено (базова лінія)</option>
+                        <option value="translate">лише переклад</option>
+                        <option value="embed">лише embeddings</option>
+                        <option value="combined">комбінований</option>
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Алгоритм спільнот</label>
+                    <select class="form-select" @bind="_form.Community">
+                        <option value="louvain">Louvain</option>
+                        <option value="leiden">Leiden (потрібні leidenalg + igraph)</option>
+                    </select>
+                    <div class="form-text">Обидва алгоритми рахуються для порівняння; тут — який використати для розфарбування й метрик.</div>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Вага ребер графа</label>
+                    <select class="form-select" @bind="_form.Weight">
+                        <option value="auto">авто</option>
+                        <option value="count">кількість спільних статей</option>
+                        <option value="jaccard">коефіцієнт Жаккара</option>
+                        <option value="npmi">NPMI</option>
+                        <option value="cosine">косинусна подібність</option>
+                        <option value="combined">комбінована (NPMI + cos)</option>
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Максимум ребер на вершину</label>
+                    <input type="number" class="form-control" min="0" max="50" step="0.5" @bind="_form.EdgeBudget" />
+                    <div class="form-text">0 — без обмеження (граф може бути дуже щільним)</div>
+                </div>
+
+                <button type="button" class="btn btn-sm btn-outline-secondary mb-2 align-self-start" @onclick="() => _advanced = !_advanced">
+                    @(_advanced ? "▼" : "▶") Додатково
+                </button>
+                @if (_advanced)
+                {
+                    <div class="border rounded-3 p-3 mb-3 bg-light">
+                        <div class="mb-3">
+                            <label class="form-label">Векторні представлення</label>
+                            <select class="form-select form-select-sm" @bind="_form.Embedder">
+                                <option value="auto">авто (SBERT, якщо доступний)</option>
+                                <option value="sbert">SBERT (потрібен інтернет до HuggingFace)</option>
+                                <option value="cllsi">офлайн CL-LSI</option>
+                            </select>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Переклад uk→en</label>
+                            <select class="form-select form-select-sm" @bind="_form.Translator">
+                                <option value="auto">авто (MarianMT, якщо доступний)</option>
+                                <option value="marian">MarianMT</option>
+                                <option value="glossary">глосарій</option>
+                            </select>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Метадані статей (metadata.csv, необов'язково)</label>
+                            <InputFile OnChange="OnMetadataChanged" class="form-control form-control-sm" accept=".csv" />
+                            <div class="form-text">
+                                Колонки: <code>file_name,title,journal,year,doi,url,keywords,authors</code> — потрапляють у таблиці БД (у <code>keywords</code> й <code>authors</code> значення через «;»). Рядки зливаються з уже збереженими в корпусі.
+                                @if (_metadata != null) { <span class="text-success">Обрано: @_metadata.Name</span> }
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Експертна розмітка пар (pairs.csv, необов'язково)</label>
+                            <InputFile OnChange="OnPairsChanged" class="form-control form-control-sm" accept=".csv" />
+                            <div class="form-text">
+                                Колонки: <code>concept_a,concept_b,relation</code>, де relation = <code>semantic</code> / <code>thematic</code> /
+                                <code>contextual</code> / <code>none</code>. Потрібні <code>concepts.csv</code> (id понять). Без неї позитивною вважається пара з однієї теми.
+                                @if (_pairs != null) { <span class="text-success">Обрано: @_pairs.Name</span> }
+                            </div>
+                        </div>
+                        <div>
+                            <label class="form-label">Еталонні поняття (CSV, необов'язково)</label>
+                            <InputFile OnChange="OnConceptsChanged" class="form-control form-control-sm" accept=".csv" />
+                            <div class="form-text">
+                                Колонки: <code>concept_id,uk,en,topic</code>. З ним з'являються метрики Precision/Recall/F1 і NMI.
+                                @if (_concepts != null) { <span class="text-success">Обрано: @_concepts.Name</span> }
+                            </div>
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+
+    <div class="d-flex flex-wrap gap-2 mt-4 mb-5">
+        <button type="button" class="btn btn-custom-green btn-lg px-4" disabled="@(_busy || _loading || _files.Count + (ExistingFolder()?.Files ?? 0) < 2)" @onclick="Run">
+            @if (_busy) { <span class="spinner-border spinner-border-sm me-2"></span> }
+            ▶ Запустити аналіз
+        </button>
+        <button type="button" class="btn btn-outline-secondary btn-lg px-4" disabled="@(_busy || _loading || _files.Count == 0)" @onclick="Clear">
+            Очистити
+        </button>
+    </div>
+</div>
+
+@code {
+    private readonly List<UploadFile> _files = new();
+    private readonly AnalysisForm _form = new();
+    private UploadFile? _concepts, _metadata, _pairs;
+    private List<CorpusFolder> _folders = new();
+    private bool _busy, _advanced, _loading;
+    private string? _error, _loadMsg;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { _folders = await Api.GetCorpusFoldersAsync(); } catch { }
+    }
+
+    /// <summary>Читає файл з браузера ОДРАЗУ після вибору (по одному, повністю) у тимчасовий файл на сервері.
+    /// Так передача через SignalR не залежить від моменту натискання «Запустити» і не дає TimeoutException.</summary>
+    private static async Task<UploadFile> Buffer(IBrowserFile f, long max)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "kwgraph_upload");
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, Guid.NewGuid().ToString("N") + Path.GetExtension(f.Name));
+        await using (var src = f.OpenReadStream(max))
+        await using (var dst = System.IO.File.Create(path))
+            await src.CopyToAsync(dst);
+        return new UploadFile { Name = f.Name, Size = f.Size, LocalPath = path };
+    }
+
+    private static void DeleteTemp(UploadFile? u)
+    {
+        try { if (u != null && System.IO.File.Exists(u.LocalPath)) System.IO.File.Delete(u.LocalPath); } catch { }
+    }
+
+    private async Task OnMetadataChanged(InputFileChangeEventArgs e) => await BufferSmall(e.File, 20 * 1024 * 1024, u => { DeleteTemp(_metadata); _metadata = u; });
+    private async Task OnPairsChanged(InputFileChangeEventArgs e) => await BufferSmall(e.File, 5 * 1024 * 1024, u => { DeleteTemp(_pairs); _pairs = u; });
+    private async Task OnConceptsChanged(InputFileChangeEventArgs e) => await BufferSmall(e.File, 5 * 1024 * 1024, u => { DeleteTemp(_concepts); _concepts = u; });
+
+    private async Task BufferSmall(IBrowserFile f, long max, Action<UploadFile> set)
+    {
+        try { set(await Buffer(f, max)); }
+        catch (Exception ex) { _error = $"Не вдалося прочитати файл {f.Name}: {ex.Message}"; }
+    }
+
+    private async Task OnFilesChanged(InputFileChangeEventArgs e)
+    {
+        _error = null; _loading = true;
+        var list = e.GetMultipleFiles(500).Where(f => !_files.Any(x => x.Name == f.Name && x.Size == f.Size)).ToList();
+        var failed = new List<string>();
+        try
+        {
+            for (var i = 0; i < list.Count; i++)
+            {
+                _loadMsg = $"Завантаження файлів: {i + 1} з {list.Count} ({list[i].Name})";
+                StateHasChanged();
+                try
+                {
+                    var u = await Buffer(list[i], AnalysisService.MaxFileBytes);
+                    u.Lang = GuessLang(u.Name);
+                    _files.Add(u);
+                }
+                catch (Exception ex) { failed.Add($"{list[i].Name}: {ex.Message}"); }
+            }
+        }
+        finally { _loading = false; _loadMsg = null; }
+        if (failed.Count > 0) _error = "Не вдалося завантажити: " + string.Join("; ", failed);
+    }
+
+    private static string GuessLang(string name)
+    {
+        var stem = Path.GetFileNameWithoutExtension(name).ToLowerInvariant();
+        if (stem.EndsWith("_uk")) return "uk";
+        if (stem.EndsWith("_en")) return "en";
+        return "auto";
+    }
+
+    private void Remove(UploadFile f) { DeleteTemp(f); _files.Remove(f); }
+
+    private void Clear()
+    {
+        foreach (var f in _files) DeleteTemp(f);
+        DeleteTemp(_concepts); DeleteTemp(_metadata); DeleteTemp(_pairs);
+        _files.Clear(); _concepts = null; _metadata = null; _pairs = null; _error = null;
+    }
+
+    /// <summary>Назва папки корпусу — так само, як на сервері (без символів, заборонених у Windows).</summary>
+    private static string Slug(string? name)
+    {
+        var s = System.Text.RegularExpressions.Regex.Replace(name ?? "", @"[\\/:*?""<>|\x00-\x1f]+", "_").Trim(' ', '.', '_');
+        if (s.Length > 80) s = s[..80].Trim(' ', '.', '_');
+        return s.Length == 0 ? "corpus" : s;
+    }
+
+    /// <summary>Уже збережений корпус: вибрана папка або папка з назвою, що збігається з введеною назвою корпусу.</summary>
+    private CorpusFolder? ExistingFolder() =>
+        !string.IsNullOrEmpty(_form.CorpusFolder)
+            ? _folders.FirstOrDefault(f => f.Name == _form.CorpusFolder)
+            : _folders.FirstOrDefault(f => string.Equals(f.Name, Slug(_form.CorpusName), StringComparison.OrdinalIgnoreCase));
+
+    private void OnFolderChanged()
+    {
+        if (!string.IsNullOrEmpty(_form.CorpusFolder)) _form.CorpusName = _form.CorpusFolder;
+    }
+
+    private Task Run() => Start();
+
+    private async Task Start()
+    {
+        _error = null; _busy = true;
+        try
+        {
+            var id = await Api.StartAsync(_form, _files, _concepts, false, _metadata, _pairs);
+            Nav.NavigateTo($"/results/{id}");
+            Clear();                                   // тимчасові файли вже передано в API
+        }
+        catch (Exception ex)
+        {
+            _error = "Не вдалося запустити аналіз: " + ex.Message +
+                     " (перевірте, що API запущено і доступний за адресою з appsettings.json)";
+        }
+        finally { _busy = false; }
+    }
+
+    private static string FormatSize(long b) =>
+        b >= 1_048_576 ? $"{b / 1_048_576.0:F1} МБ" : $"{Math.Max(1, b / 1024)} КБ";
+}

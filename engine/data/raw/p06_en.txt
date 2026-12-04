@@ -1,0 +1,14 @@
+Scientific Bulletin (demo corpus), 2024, No. 1
+Matching keywords across languages
+
+Abstract
+A multilingual corpus of scientific articles contains texts in Ukrainian and English. One concept can have different language forms, so matching of keywords between languages is needed. Machine translation turns Ukrainian keywords into English ones, but it makes mistakes. Word embedding in a shared space makes it possible to compare keywords of different languages without translation. A multilingual corpus is needed to check the quality of matching.
+
+Keywords: multilingual corpus; machine translation; keyword matching; word embedding
+
+References
+1. Blondel V. et al. Fast unfolding of communities in large networks. 2008.
+2. Rose S. et al. Automatic keyword extraction from individual documents. 2010.
+3. Grootendorst M. KeyBERT: Minimal keyword extraction with BERT. 2020.
+
+Scientific Bulletin (demo corpus), 2024, No. 1

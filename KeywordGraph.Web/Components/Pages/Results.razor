@@ -1,0 +1,684 @@
+@page "/results/{Id}"
+@implements IAsyncDisposable
+@using System.Globalization
+@inject AnalysisService Api
+@inject IJSRuntime JS
+
+<PageTitle>Результати аналізу</PageTitle>
+
+<div class="container-xl">
+    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+        <h1 class="h3 mb-0">📊 Результати аналізу</h1>
+        <div class="d-flex gap-2">
+            @if (_job?.RunId != null) { <a href="concepts?run=@_job.RunId" class="btn btn-outline-secondary btn-sm">🔑 Поняття в БД</a> }
+            <a href="" class="btn btn-outline-primary btn-sm">＋ Новий аналіз</a>
+        </div>
+    </div>
+
+    @if (_loadError != null)
+    {
+        <div class="alert alert-danger">@_loadError</div>
+    }
+
+    @if (_job?.ImportError != null)
+    {
+        <div class="alert alert-warning">Аналіз завершено, але запис у базу даних не вдався: @_job.ImportError</div>
+    }
+
+    @if (_job == null)
+    {
+        @if (_loadError == null) { <p>Завантаження…</p> }
+    }
+    else if (_job.IsRunning)
+    {
+        <div class="card p-4 mb-4">
+            <div class="d-flex align-items-center mb-3">
+                <div class="spinner-border text-primary me-3"></div>
+                <div>
+                    <div class="fw-semibold">@(_job.Status == "Queued" ? "У черзі…" : "Аналіз виконується…")</div>
+                    <div class="text-muted small">Статей: @_job.Articles. Сторінка оновиться автоматично.</div>
+                </div>
+            </div>
+            <div class="log-box">@_job.Log</div>
+        </div>
+    }
+    else if (_job.Status == "Failed")
+    {
+        <div class="alert alert-danger"><strong>Аналіз завершився помилкою.</strong> @_job.Error</div>
+        <div class="log-box">@_job.Log</div>
+    }
+    else if (_res == null)
+    {
+        <p>Завантаження результатів…</p>
+    }
+    else
+    {
+        <div class="tab-bar mb-2">
+            @foreach (var t in Tabs)
+            {
+                <button class="btn btn-sm @(_tab == t.Key ? "btn-primary" : "btn-outline-primary")" @onclick="() => SetTab(t.Key)">@t.Title</button>
+            }
+        </div>
+
+        @if (_tab == "overview")
+        {
+            <div class="row g-3 mb-3">
+                @Stat("Статей", _res.Articles.Count.ToString())
+                @Stat("Вершин у графі", Sum("nodes_nonisolated"))
+                @Stat("Ребер", Sum("edges"))
+                @Stat("Спільнот", Sum("communities"))
+                @Stat("Модулярність Q", SumNum("modularity_Q", 3))
+                @Stat("Компонент зв'язності", Sum("components"))
+                @if (_res.Summary.ContainsKey("NMI(communities, gold topics)"))
+                {
+                    @Stat("NMI зі спільнотами еталону", SumNum("NMI(communities, gold topics)", 3))
+                }
+                @Stat("Вершин, об'єднаних між мовами", MergedNodes.Count.ToString())
+            </div>
+
+            @if (Sum("embedder").StartsWith("cllsi"))
+            {
+                <div class="alert alert-warning">
+                    Використано запасні офлайн-векторні представлення (CL-LSI), бо багатомовна модель SBERT недоступна.
+                    Для якісного зіставлення мов і KeyBERT запускайте рушій на машині з доступом до HuggingFace.
+                </div>
+            }
+            @if (!SumBool("gold_used"))
+            {
+                <div class="alert alert-info">
+                    Еталонні поняття не завантажено, тому метрики якості (Precision/Recall/F1) для зіставлення і ребер не рахувалися.
+                    Метрики виділення ключових слів є лише якщо в статтях були рядки «Ключові слова:/Keywords:».
+                </div>
+            }
+
+            <div class="row g-3">
+                <div class="col-lg-4">
+                    <div class="card p-3 h-100">
+                        <h6>Використані налаштування</h6>
+                        <table class="table table-sm mb-0">
+                            <tbody>
+                                <tr><td>Метод виділення</td><td>@Sum("extractor")</td></tr>
+                                <tr><td>K</td><td>@Sum("K")</td></tr>
+                                <tr><td>Зіставлення мов</td><td>@Sum("mode")</td></tr>
+                                <tr><td>Вага ребер</td><td>@Sum("weight")</td></tr>
+                                <tr><td>Embeddings</td><td class="small">@Sum("embedder")</td></tr>
+                                <tr><td>Переклад</td><td>@Sum("translator")</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="col-lg-4">
+                    <div class="card p-3 h-100">
+                        <h6>Ключові поняття (зважений степінь)</h6>
+                        <table class="table table-sm mb-0">
+                            <tbody>
+                                @foreach (var n in _res.Nodes.OrderByDescending(x => x.WeightedDegree).Take(10))
+                                {
+                                    <tr><td>@n.Label</td><td class="text-end">@n.WeightedDegree.ToString("F2", Inv)</td></tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="col-lg-4">
+                    <div class="card p-3 h-100">
+                        <h6>«Мости» між підтемами (betweenness)</h6>
+                        <table class="table table-sm mb-0">
+                            <tbody>
+                                @foreach (var n in _res.Nodes.OrderByDescending(x => x.Betweenness ?? 0).Take(10))
+                                {
+                                    <tr><td>@n.Label</td><td class="text-end">@((n.Betweenness ?? 0).ToString("F3", Inv))</td></tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        }
+        else if (_tab == "articles")
+        {
+            @foreach (var a in _res.Articles)
+            {
+                <div class="card p-3 mb-3">
+                    <div class="d-flex align-items-center gap-2 mb-1">
+                        <span class="badge @(a.Lang == "uk" ? "bg-primary" : "bg-warning text-dark")">@a.Lang</span>
+                        <strong>@(string.IsNullOrWhiteSpace(a.Title) ? a.Id : a.Title)</strong>
+                        <span class="text-muted small ms-auto">@a.Id</span>
+                    </div>
+                    <div>
+                        @foreach (var k in a.Keywords)
+                        {
+                            <span class="kw-chip">@k.Keyword<small>@k.Weight.ToString("F2", Inv)</small></span>
+                        }
+                    </div>
+                    @if (a.AuthorKeywords.Count > 0)
+                    {
+                        <div class="mt-1 small text-muted">
+                            Авторські:
+                            @foreach (var k in a.AuthorKeywords)
+                            {
+                                <span class="kw-chip author">@k</span>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+        }
+        else if (_tab == "methods")
+        {
+            @if (_res.Stage1.Count == 0)
+            {
+                <div class="alert alert-info">
+                    Порівняння методів недоступне: у статтях немає авторських ключових слів (рядок «Ключові слова:» / «Keywords:»),
+                    які потрібні як еталон.
+                </div>
+            }
+            else
+            {
+                <div class="card p-3 mb-3">
+                    <div class="d-flex flex-wrap gap-3 mb-2">
+                        <div>
+                            <label class="form-label small mb-0">K</label>
+                            <select class="form-select form-select-sm" value="@_k" @onchange="OnK">
+                                @foreach (var k in Stage1Ks) { <option value="@k">@k</option> }
+                            </select>
+                        </div>
+                        <div>
+                            <label class="form-label small mb-0">Збіг з авторськими</label>
+                            <select class="form-select form-select-sm" value="@_match" @onchange="OnMatch">
+                                <option value="strict">точний</option>
+                                <option value="lenient">частковий (вкладені фрази)</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="chart-box"><canvas id="chartExtraction"></canvas></div>
+                </div>
+                <div class="card p-3">
+                    <h6>Усі значення</h6>
+                    <DataTable Rows="Stage1Rows" Columns="@(new[] { "method", "K", "match", "lang", "P@K", "R@K", "F1@K" })" />
+                </div>
+            }
+        }
+        else if (_tab == "matching")
+        {
+            @if (_res.Stage2a.Count > 0)
+            {
+                <div class="card p-3 mb-3">
+                    <h6>Якість зіставлення uk↔en на контрольному наборі пар (тестова частина)</h6>
+                    <div class="chart-box"><canvas id="chartMatching"></canvas></div>
+                </div>
+                <div class="card p-3 mb-3">
+                    <DataTable Rows="_res.Stage2a" Columns="@(new[] { "mode", "beta", "tau", "val_F1", "test_P", "test_R", "test_F1", "all_F1", "pairs", "positives" })" />
+                </div>
+            }
+            else
+            {
+                <div class="alert alert-info">Метрики зіставлення потребують еталонних понять (CSV у розділі «Додатково»).</div>
+            }
+            <div class="card p-3">
+                <h6>Об'єднані між мовами вершини (@MergedNodes.Count)</h6>
+                @if (MergedNodes.Count == 0)
+                {
+                    <p class="text-muted mb-0">Жодної пари не зіставлено.</p>
+                }
+                else
+                {
+                    <div class="table-responsive">
+                        <table class="table table-sm">
+                            <thead class="table-light"><tr><th>🇺🇦 українська форма</th><th>🇬🇧 англійська форма</th></tr></thead>
+                            <tbody>
+                                @foreach (var n in MergedNodes)
+                                {
+                                    <tr>
+                                        <td>@string.Join(", ", n.Forms.Where(f => f.Lang == "uk").Select(f => f.Form))</td>
+                                        <td>@string.Join(", ", n.Forms.Where(f => f.Lang == "en").Select(f => f.Form))</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+        }
+        else if (_tab == "weights")
+        {
+            @if (_res.Stage2b.Count == 0)
+            {
+                <div class="alert alert-info">Порівняння способів зважування потребує еталонних понять (CSV у розділі «Додатково»).</div>
+            }
+            else
+            {
+                <div class="card p-3 mb-3">
+                    <div class="mb-2">
+                        <label class="form-label small mb-0">Режим зіставлення мов</label>
+                        <select class="form-select form-select-sm w-auto" value="@_wmode" @onchange="OnWMode">
+                            @foreach (var m in WeightModes) { <option value="@m">@m</option> }
+                        </select>
+                    </div>
+                    <div class="chart-box"><canvas id="chartWeights"></canvas></div>
+                </div>
+                <div class="card p-3 mb-3">
+                    <DataTable Rows="WeightRows" Columns="@(new[] { "weight", "alpha", "n_min", "theta", "val_F1", "test_P", "test_R", "test_F1", "all_F1", "P@M", "M", "predicted_edges" })" />
+                </div>
+                <div class="card p-3">
+                    <h6>Наскрізний ефект режиму зіставлення</h6>
+                    <DataTable Rows="_res.EndToEnd" />
+                </div>
+            }
+        }
+        else if (_tab == "graph")
+        {
+            <div class="card p-3 mb-3">
+                <div class="row g-3 align-items-end">
+                    <div class="col-md-3">
+                        <label class="form-label small mb-0">Мінімальна вага ребра: <strong>@_minW.ToString("F2", Inv)</strong></label>
+                        <input type="range" class="form-range" min="0" max="@MaxW.ToString("F2", Inv)" step="0.01"
+                               value="@_minW.ToString("F2", Inv)" @oninput="OnMinW" />
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label small mb-0">Колір вершин</label>
+                        <select class="form-select form-select-sm" value="@_colorMode" @onchange="OnColorMode">
+                            <option value="community">за спільнотою</option>
+                            <option value="lang">за мовою</option>
+                        </select>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label small mb-0">Спільнота</label>
+                        <select class="form-select form-select-sm" value="@_community" @onchange="OnCommunity">
+                            <option value="-1">усі</option>
+                            @foreach (var c in Communities) { <option value="@c">№ @c</option> }
+                        </select>
+                    </div>
+                    <div class="col-md-2">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="lbl" checked="@_showLabels" @onchange="OnLabels" />
+                            <label class="form-check-label" for="lbl">підписи вершин</label>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="input-group input-group-sm">
+                            <input class="form-control" placeholder="знайти вершину…" @bind="_search" @bind:event="oninput" @onkeydown="OnSearchKey" />
+                            <button class="btn btn-outline-primary" @onclick="FindNode">Знайти</button>
+                            <button class="btn btn-outline-secondary" title="Показати весь граф" @onclick="FitGraph">⤢</button>
+                        </div>
+                        @if (_found.HasValue)
+                        {
+                            <div class="small text-muted">Знайдено: @_found</div>
+                        }
+                    </div>
+                </div>
+                <div class="small mt-2">
+                    @if (_colorMode == "lang")
+                    {
+                        <span class="me-3"><span class="legend-dot" style="background:#2f6fdb"></span>українська</span>
+                        <span class="me-3"><span class="legend-dot" style="background:#e8a317"></span>англійська</span>
+                        <span class="me-3"><span class="legend-dot" style="background:#2aa56b"></span>обидві мови (зіставлено)</span>
+                    }
+                    else
+                    {
+                        @foreach (var c in Communities)
+                        {
+                            <span class="me-3"><span class="legend-dot" style="background:@Palette[Math.Abs(c) % Palette.Length]"></span>№ @c</span>
+                        }
+                    }
+                    <span class="text-muted ms-2">Розмір вершини — зважений степінь; перетягуйте вершини, колесо миші — масштаб.</span>
+                </div>
+            </div>
+            <div id="graphCanvas"></div>
+        }
+        else if (_tab == "nodes")
+        {
+            <div class="card p-3">
+                <div class="mb-2">
+                    <input class="form-control form-control-sm w-auto" placeholder="фільтр за назвою…" @bind="_nodeFilter" @bind:event="oninput" />
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover align-middle">
+                        <thead class="table-light">
+                            <tr>
+                                @foreach (var c in NodeCols)
+                                {
+                                    <th><button class="sort-btn" @onclick="() => SortBy(c.Key)">@c.Title@(_sortKey == c.Key ? (_sortDesc ? " ▼" : " ▲") : "")</button></th>
+                                }
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var n in SortedNodes.Take(300))
+                            {
+                                <tr>
+                                    <td>@n.Label</td>
+                                    <td>@n.LangKey</td>
+                                    <td>@n.Degree</td>
+                                    <td>@n.WeightedDegree.ToString("F2", Inv)</td>
+                                    <td>@((n.Betweenness ?? 0).ToString("F3", Inv))</td>
+                                    <td>@n.Community</td>
+                                    <td>@((n.Participation ?? 0).ToString("F2", Inv))</td>
+                                    <td>@n.Df</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <div class="small text-muted">Показано до 300 рядків. Повна таблиця — у завантаженнях.</div>
+            </div>
+        }
+        else if (_tab == "downloads")
+        {
+            <div class="card p-4">
+                <h6>Файли результатів</h6>
+                <ul class="mb-3">
+                    <li><a href="@Api.ZipUrl(Id)">📦 Усе одним архівом (.zip)</a></li>
+                    @foreach (var f in DownloadFiles)
+                    {
+                        <li><a href="@Api.FileUrl(Id, f.Name)" target="_blank">@f.Name</a> — <span class="text-muted">@f.Desc</span></li>
+                    }
+                </ul>
+                <div class="small text-muted">
+                    <code>graph.graphml</code> відкривається в Gephi / Cytoscape; CSV — в Excel.
+                </div>
+            </div>
+        }
+        else if (_tab == "log")
+        {
+            <div class="log-box">@_job.Log</div>
+        }
+    }
+</div>
+
+@code {
+    [Parameter] public string Id { get; set; } = "";
+
+    private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+    private static readonly string[] Palette =
+        { "#4C78A8", "#F58518", "#54A24B", "#E45756", "#72B7B2", "#B279A2", "#FF9DA6", "#9D755D", "#BAB0AC", "#EECA3B", "#1F77B4", "#8C564B" };
+
+    private record TabDef(string Key, string Title);
+    private static readonly TabDef[] Tabs =
+    {
+        new("overview", "Огляд"), new("articles", "Статті й ключові слова"), new("methods", "Методи виділення"),
+        new("matching", "Зіставлення мов"), new("weights", "Ваги ребер"), new("graph", "Граф"),
+        new("nodes", "Вершини"), new("downloads", "Завантаження"), new("log", "Журнал")
+    };
+
+    private JobInfo? _job;
+    private AnalysisResult? _res;
+    private string? _loadError;
+    private string _tab = "overview";
+    private bool _renderCharts, _renderGraph;
+    private CancellationTokenSource _cts = new();
+
+    // налаштування вкладок
+    private int _k;
+    private string _match = "strict";
+    private string _wmode = "";
+    private double _minW;
+    private string _colorMode = "community";
+    private int _community = -1;
+    private bool _showLabels = true;
+    private string _search = "";
+    private int? _found;
+    private string _nodeFilter = "";
+    private string _sortKey = "wdeg";
+    private bool _sortDesc = true;
+
+    private record ColDef(string Key, string Title);
+    private static readonly ColDef[] NodeCols =
+    {
+        new("label", "Ключове слово"), new("lang", "Мова"), new("deg", "Степінь"), new("wdeg", "Зваж. степінь"),
+        new("bet", "Betweenness"), new("comm", "Спільнота"), new("part", "P_i"), new("df", "Статей")
+    };
+
+    // ---------- завантаження ----------
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            await Refresh();
+            if (_job != null && _job.IsRunning) _ = Poll();
+        }
+        catch (Exception ex) { _loadError = "Не вдалося зв'язатися з API: " + ex.Message; }
+    }
+
+    private async Task Refresh()
+    {
+        _job = await Api.GetJobAsync(Id);
+        if (_job == null) { _loadError = "Запуск не знайдено."; return; }
+        if (_job.Status == "Done" && _res == null)
+        {
+            _res = await Api.GetResultAsync(Id);
+            if (_res != null) InitAfterLoad();
+        }
+    }
+
+    private void InitAfterLoad()
+    {
+        if (_res == null) return;
+        _k = (int)SumD("K", 5);
+        var ks = Stage1Ks;
+        if (ks.Count > 0 && !ks.Contains(_k)) _k = ks[0];
+        _wmode = SumStr("mode");
+        if (!WeightModes.Contains(_wmode) && WeightModes.Count > 0) _wmode = WeightModes[0];
+        // початковий поріг ваги: щоб на екрані одразу було читабельно
+        _minW = 0;
+    }
+
+    private async Task Poll()
+    {
+        try
+        {
+            while (!_cts.IsCancellationRequested && (_job == null || _job.IsRunning))
+            {
+                await Task.Delay(1500, _cts.Token);
+                await Refresh();
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            _loadError = "Втрачено зв'язок з API: " + ex.Message;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        _cts.Cancel();
+        _cts.Dispose();
+        return ValueTask.CompletedTask;
+    }
+
+    // ---------- допоміжні дані ----------
+    private RenderFragment Stat(string label, string value) => __builder =>
+    {
+        <div class="col-6 col-md-3">
+            <div class="card stat-card"><div class="num">@value</div><div class="lbl">@label</div></div>
+        </div>
+    };
+
+    private string Sum(string key) =>
+        _res != null && _res.Summary.TryGetValue(key, out var v) ? Row.Show(v, 3) : "—";
+
+    private string SumNum(string key, int dec) =>
+        _res != null && _res.Summary.TryGetValue(key, out var v) && v.ValueKind == JsonValueKind.Number
+            ? v.GetDouble().ToString("F" + dec, Inv) : "—";
+
+    private double SumD(string key, double def) =>
+        _res != null && _res.Summary.TryGetValue(key, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : def;
+
+    private string SumStr(string key) =>
+        _res != null && _res.Summary.TryGetValue(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+
+    private bool SumBool(string key) =>
+        _res != null && _res.Summary.TryGetValue(key, out var v) && v.ValueKind == JsonValueKind.True;
+
+    private List<NodeDto> MergedNodes => _res == null ? new() : _res.Nodes.Where(n => n.Langs.Count > 1).ToList();
+
+    private List<int> Communities => _res == null ? new() : _res.Nodes.Select(n => n.Community).Where(c => c >= 0).Distinct().OrderBy(x => x).ToList();
+
+    private double MaxW => _res == null || _res.Edges.Count == 0 ? 1 : Math.Ceiling(_res.Edges.Max(e => e.Weight) * 100) / 100;
+
+    private List<int> Stage1Ks => _res == null ? new()
+        : _res.Stage1.Select(r => (int)Row.D(r, "K")).Distinct().OrderBy(x => x).ToList();
+
+    private List<Dictionary<string, JsonElement>> Stage1Rows => _res == null ? new()
+        : _res.Stage1.Where(r => (int)Row.D(r, "K") == _k && Row.S(r, "match") == _match).ToList();
+
+    private List<string> WeightModes => _res == null ? new()
+        : _res.Stage2b.Select(r => Row.S(r, "mode")).Distinct().ToList();
+
+    private List<Dictionary<string, JsonElement>> WeightRows => _res == null ? new()
+        : _res.Stage2b.Where(r => Row.S(r, "mode") == _wmode).ToList();
+
+    private record DownloadItem(string Name, string Desc);
+    private List<DownloadItem> DownloadFiles
+    {
+        get
+        {
+            var l = new List<DownloadItem>
+            {
+                new("result.json", "усі результати для програмної обробки"),
+                new("graph.graphml", "граф (Gephi, Cytoscape)"),
+                new("graph_edges.csv", "ребра графа"),
+                new("graph_nodes_analysis.csv", "метрики вершин: степінь, betweenness, спільноти"),
+                new("selected_keywords.json", "відібрані ключові слова з вагами ω(p,c)"),
+                new("fig3_graph.png", "зображення графа"),
+            };
+            if (_res != null && _res.Stage1.Count > 0) l.Add(new("stage1_extraction.csv", "порівняння методів виділення"));
+            if (_res != null && _res.Stage2a.Count > 0) l.Add(new("stage2a_matching.csv", "зіставлення мов"));
+            if (_res != null && _res.Stage2b.Count > 0) l.Add(new("stage2b_edge_weights.csv", "способи зважування ребер"));
+            if (_res != null && _res.Stage1.Count > 0 && _res.Stage2a.Count > 0) l.Add(new("report.md", "автоматичний звіт"));
+            return l;
+        }
+    }
+
+    private IEnumerable<NodeDto> SortedNodes
+    {
+        get
+        {
+            if (_res == null) return Enumerable.Empty<NodeDto>();
+            IEnumerable<NodeDto> q = _res.Nodes;
+            if (!string.IsNullOrWhiteSpace(_nodeFilter))
+                q = q.Where(n => n.Label.Contains(_nodeFilter, StringComparison.OrdinalIgnoreCase));
+            Func<NodeDto, object> key = _sortKey switch
+            {
+                "label" => n => n.Label,
+                "lang" => n => n.LangKey,
+                "deg" => n => n.Degree,
+                "bet" => n => n.Betweenness ?? 0,
+                "comm" => n => n.Community,
+                "part" => n => n.Participation ?? 0,
+                "df" => n => n.Df,
+                _ => n => n.WeightedDegree,
+            };
+            return _sortDesc ? q.OrderByDescending(key) : q.OrderBy(key);
+        }
+    }
+
+    // ---------- обробники ----------
+    private void SetTab(string t)
+    {
+        _tab = t;
+        _renderCharts = t is "methods" or "matching" or "weights";
+        _renderGraph = t == "graph";
+        _found = null;
+    }
+
+    private void OnK(ChangeEventArgs e) { if (int.TryParse(e.Value?.ToString(), out var v)) { _k = v; _renderCharts = true; } }
+    private void OnMatch(ChangeEventArgs e) { _match = e.Value?.ToString() ?? "strict"; _renderCharts = true; }
+    private void OnWMode(ChangeEventArgs e) { _wmode = e.Value?.ToString() ?? ""; _renderCharts = true; }
+
+    private void OnMinW(ChangeEventArgs e)
+    {
+        if (double.TryParse(e.Value?.ToString(), NumberStyles.Float, Inv, out var v)) { _minW = v; _renderGraph = true; }
+    }
+    private void OnColorMode(ChangeEventArgs e) { _colorMode = e.Value?.ToString() ?? "community"; _renderGraph = true; }
+    private void OnCommunity(ChangeEventArgs e) { if (int.TryParse(e.Value?.ToString(), out var v)) { _community = v; _renderGraph = true; } }
+    private void OnLabels(ChangeEventArgs e) { _showLabels = e.Value is bool b && b; _renderGraph = true; }
+
+    private async Task FindNode()
+    {
+        try { _found = await JS.InvokeAsync<int>("kw.focusNode", _search); } catch { _found = 0; }
+    }
+    private async Task OnSearchKey(KeyboardEventArgs e) { if (e.Key == "Enter") await FindNode(); }
+    private async Task FitGraph() { try { await JS.InvokeVoidAsync("kw.fit"); } catch { /* ignore */ } }
+
+    private void SortBy(string key)
+    {
+        if (_sortKey == key) _sortDesc = !_sortDesc; else { _sortKey = key; _sortDesc = key is not ("label" or "lang"); }
+    }
+
+    // ---------- малювання (JS interop) ----------
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        try
+        {
+            if (_renderCharts) { _renderCharts = false; await DrawCharts(); }
+            if (_renderGraph) { _renderGraph = false; await DrawGraph(); }
+        }
+        catch (JSException) { /* бібліотека ще не завантажена */ }
+        catch (InvalidOperationException) { /* канал закрито */ }
+    }
+
+    private async Task DrawCharts()
+    {
+        if (_res == null) return;
+        if (_tab == "methods")
+        {
+            var rows = Stage1Rows.Where(r => Row.S(r, "lang") == "all").ToList();
+            var labels = rows.Select(r => Row.S(r, "method")).ToList();
+            var ds = new object[]
+            {
+                new { label = "Precision@K", data = rows.Select(r => Math.Round(Row.D(r, "P@K"), 4)).ToList() },
+                new { label = "Recall@K", data = rows.Select(r => Math.Round(Row.D(r, "R@K"), 4)).ToList() },
+                new { label = "F1@K", data = rows.Select(r => Math.Round(Row.D(r, "F1@K"), 4)).ToList() },
+            };
+            await JS.InvokeVoidAsync("kw.bar", "chartExtraction", JsonSerializer.Serialize(labels), JsonSerializer.Serialize(ds),
+                $"Виділення ключових слів, K={_k}");
+        }
+        else if (_tab == "matching" && _res.Stage2a.Count > 0)
+        {
+            await JS.InvokeVoidAsync("kw.bar", "chartMatching", JsonSerializer.Serialize(_res.Stage2a.Select(r => Row.S(r, "mode"))),
+                JsonSerializer.Serialize(MetricSets(_res.Stage2a)), "Зіставлення мов: test P / R / F1");
+        }
+        else if (_tab == "weights" && _res.Stage2b.Count > 0)
+        {
+            await JS.InvokeVoidAsync("kw.bar", "chartWeights", JsonSerializer.Serialize(WeightRows.Select(r => Row.S(r, "weight"))),
+                JsonSerializer.Serialize(MetricSets(WeightRows)), $"Створення ребер (режим «{_wmode}»): test P / R / F1");
+        }
+    }
+
+    private static object[] MetricSets(List<Dictionary<string, JsonElement>> rows) => new object[]
+    {
+        new { label = "Precision", data = rows.Select(r => Math.Round(Row.D(r, "test_P"), 4)).ToList() },
+        new { label = "Recall", data = rows.Select(r => Math.Round(Row.D(r, "test_R"), 4)).ToList() },
+        new { label = "F1", data = rows.Select(r => Math.Round(Row.D(r, "test_F1"), 4)).ToList() },
+    };
+
+    private async Task DrawGraph()
+    {
+        if (_res == null) return;
+        var byId = _res.Nodes.ToDictionary(n => n.Id);
+        var edges = _res.Edges.Where(e => e.Weight >= _minW && byId.ContainsKey(e.Source) && byId.ContainsKey(e.Target)).ToList();
+        if (_community >= 0)
+            edges = edges.Where(e => byId[e.Source].Community == _community && byId[e.Target].Community == _community).ToList();
+
+        var ids = new HashSet<int>();
+        foreach (var e in edges) { ids.Add(e.Source); ids.Add(e.Target); }
+
+        var nodes = ids.Select(i => byId[i]).Select(n => new
+        {
+            id = n.Id,
+            label = n.Label,
+            title = n.Label + "\nформи: " + string.Join(" | ", n.Forms.Select(f => f.Form + " (" + f.Lang + ")")) +
+                    "\nспільнота " + n.Community + " · статей: " + n.Df +
+                    " · зваж. степінь " + n.WeightedDegree.ToString("F2", Inv),
+            value = Math.Round(n.WeightedDegree, 3),
+            community = n.Community,
+            lang = n.LangKey
+        }).ToList();
+        var es = edges.Select(e => new { s = e.Source, t = e.Target, w = Math.Round(e.Weight, 4) }).ToList();
+
+        await JS.InvokeVoidAsync("kw.graph", "graphCanvas", JsonSerializer.Serialize(nodes), JsonSerializer.Serialize(es), _colorMode, _showLabels);
+    }
+}

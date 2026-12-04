@@ -1,0 +1,255 @@
+@page "/db"
+@inject AnalysisService Api
+@inject IJSRuntime JS
+
+<PageTitle>База даних</PageTitle>
+
+<div class="container-xl">
+    <h1 class="h3 mb-3">🗄️ База даних</h1>
+
+    @if (_failed)
+    {
+        <div class="alert alert-danger">
+            Не вдалося отримати дані. Перевірте, що API запущено і підключено до SQL Server (див. README).
+        </div>
+    }
+    else if (_stats == null)
+    {
+        <p>Завантаження…</p>
+    }
+    else
+    {
+        <div class="row g-3 mb-3">
+            <div class="col-lg-7">
+                <div class="card p-3 h-100">
+                    <h6>Таблиці</h6>
+                    <table class="table table-sm align-middle mb-0">
+                        <thead class="table-light"><tr><th>Таблиця</th><th>Що зберігає</th><th class="text-end">Рядків</th></tr></thead>
+                        <tbody>
+                            @foreach (var t in _stats.Tables)
+                            {
+                                <tr><td><code>@t.Table</code></td><td>@t.Description</td><td class="text-end">@t.Rows.ToString("N0")</td></tr>
+                            }
+                            <tr class="table-light fw-semibold"><td colspan="2">Усього рядків</td><td class="text-end">@_stats.Tables.Sum(t => t.Rows).ToString("N0")</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="col-lg-5">
+                <div class="card p-3 mb-3">
+                    <h6>Статті за мовою</h6>
+                    <div class="chart-box" style="height:140px"><canvas id="chartLang"></canvas></div>
+                </div>
+                <div class="card p-3">
+                    <h6>Статті за роком</h6>
+                    <div class="chart-box" style="height:160px"><canvas id="chartYear"></canvas></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="row g-3">
+            <div class="col-lg-5">
+                <div class="card p-3 h-100">
+                    <h6>Корпуси</h6>
+                    @if (_stats.Corpora.Count == 0)
+                    {
+                        <p class="text-muted mb-0">Корпусів ще немає — <a href="">запустіть аналіз</a>.</p>
+                    }
+                    else
+                    {
+                        @foreach (var c in _stats.Corpora)
+                        {
+                            <div class="border rounded p-2 mb-2">
+                                <div class="d-flex justify-content-between">
+                                    <strong>@c.Name</strong>
+                                    <span class="small text-muted">@c.Articles ст. · файлів у папці: @c.Files</span>
+                                </div>
+                                <div class="small mt-1 d-flex flex-wrap gap-2">
+                                    <a href="articles?corpus=@c.Id">статті</a>
+                                    <a href="authors?corpus=@c.Id">👥 співавторство</a>
+                                    <a href="@Api.CorpusExportUrl(c.Id)" title="Статті, metadata.csv, таблиці й результати останнього запуску">⬇ експорт (ZIP)</a>
+                                    <button class="btn btn-link p-0 small" @onclick="() => ExtractAuthors(c.Id)" disabled="@_busy" title="Прочитати шапки статей і заповнити авторів, без повного перерахунку">витягнути авторів</button>
+                                    <button class="btn btn-link p-0 small text-danger" @onclick="() => DeleteCorpus(c)" disabled="@_busy">видалити</button>
+                                </div>
+                            </div>
+                        }
+                    }
+                    @if (_msg != null) { <div class="alert alert-success py-2 small mt-2 mb-0">@_msg</div> }
+                    @if (_err != null) { <div class="alert alert-danger py-2 small mt-2 mb-0">@_err</div> }
+                </div>
+            </div>
+            <div class="col-lg-7">
+                <div class="card p-3 h-100">
+                    <h6>Запуски експерименту</h6>
+                    @if (_runs.Count == 0)
+                    {
+                        <p class="text-muted mb-0">Запусків ще немає.</p>
+                    }
+                    else
+                    {
+                        <div class="table-responsive">
+                            <table class="table table-sm align-middle mb-0">
+                                <thead class="table-light"><tr><th>№</th><th>Корпус</th><th>Метод</th><th>Ваги</th><th>Вершин</th><th>Ребер</th><th>Q</th><th></th></tr></thead>
+                                <tbody>
+                                    @foreach (var r in _runs)
+                                    {
+                                        <tr>
+                                            <td>@r.Id</td>
+                                            <td>@r.Corpus</td>
+                                            <td>@r.Extractor</td>
+                                            <td>@r.Weight</td>
+                                            <td>@r.NodesCount</td>
+                                            <td>@r.EdgesCount</td>
+                                            <td>@(r.Modularity?.ToString("F3", System.Globalization.CultureInfo.InvariantCulture) ?? "—")</td>
+                                            <td class="text-nowrap text-end">
+                                                <a href="concepts?run=@r.Id">поняття</a> ·
+                                                <a href="results/@r.JobId">результати</a> ·
+                                                <button class="btn btn-link p-0 text-danger" @onclick="() => DeleteRun(r.Id)">видалити</button>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="card p-3 mt-3 mb-4">
+            <h6>💾 Збереження даних і повернення до них</h6>
+            <p class="small text-muted mb-2">
+                Усе, що ви завантажуєте, лишається в папці корпусу на диску, а результати — у цій базі. Щоб перенести дані на інший
+                комп'ютер, зберегти копію або повернутися й додати нові статті, вивантажте корпус у ZIP і за потреби імпортуйте його назад.
+            </p>
+            <div class="row g-3">
+                <div class="col-lg-6">
+                    <div class="fw-semibold small">Вивантажити</div>
+                    <ul class="small mb-2">
+                        <li><strong>Пакет корпусу</strong> — кнопка «⬇ експорт (ZIP)» біля корпусу: оригінали статей, <code>metadata.csv</code> (з вашими правками й авторами),
+                            <code>concepts.csv</code>/<code>pairs.csv</code>, таблиці й результати останнього запуску.</li>
+                        <li><strong>Уся база</strong> — усі таблиці в CSV для Excel та архіву.</li>
+                    </ul>
+                    <a class="btn btn-sm btn-outline-primary" href="@Api.DbExportUrl()">⬇ Уся база (CSV, ZIP)</a>
+                    <a class="btn btn-sm btn-outline-secondary" href="@Api.DbExportUrl(true)" title="З повними текстами статей — файл буде великим">з текстами статей</a>
+                </div>
+                <div class="col-lg-6">
+                    <div class="fw-semibold small">Імпорт корпусу з ZIP</div>
+                    <div class="small text-muted mb-1">Відновлює статті й метадані в папці корпусу (наявні файли не перезаписуються). Потім на «Новому аналізі» оберіть цей корпус — можна одразу додати нові статті.</div>
+                    <InputFile OnChange="OnImportSelected" class="form-control form-control-sm mb-2" accept=".zip" />
+                    <input class="form-control form-control-sm mb-2" placeholder="Назва корпусу (необов'язково — інакше з архіву)" @bind="_importName" />
+                    <button class="btn btn-sm btn-primary" disabled="@(_busy || _import == null)" @onclick="DoImport">
+                        @if (_busy) { <span class="spinner-border spinner-border-sm me-1"></span> }
+                        Імпортувати
+                    </button>
+                    @if (_import != null) { <span class="small text-success ms-2">Обрано: @_import.Name</span> }
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private StatsDto? _stats;
+    private List<RunRow> _runs = new();
+    private bool _failed, _draw, _busy;
+    private string? _msg, _err, _importName;
+    private UploadFile? _import;
+
+    protected override async Task OnInitializedAsync() => await Load();
+
+    private async Task OnImportSelected(InputFileChangeEventArgs e)
+    {
+        _err = null; _msg = null;
+        try
+        {
+            if (_import != null) try { System.IO.File.Delete(_import.LocalPath); } catch { }
+            var dir = Path.Combine(Path.GetTempPath(), "kwgraph_upload");
+            Directory.CreateDirectory(dir);
+            var path = Path.Combine(dir, Guid.NewGuid().ToString("N") + ".zip");
+            await using (var src = e.File.OpenReadStream(500L * 1024 * 1024))
+            await using (var dst = System.IO.File.Create(path))
+                await src.CopyToAsync(dst);
+            _import = new UploadFile { Name = e.File.Name, Size = e.File.Size, LocalPath = path };
+        }
+        catch (Exception ex) { _err = "Не вдалося прочитати файл: " + ex.Message; _import = null; }
+    }
+
+    private async Task DoImport()
+    {
+        if (_import == null) return;
+        _busy = true; _err = null; _msg = null;
+        try
+        {
+            var r = await Api.ImportCorpusAsync(_import, _importName);
+            _msg = $"Корпус «{r.Name}» відновлено в папці «{r.Folder}»: додано файлів {r.FilesAdded}, пропущено (вже були) {r.FilesSkipped}" +
+                   (r.Metadata ? ", метадані оновлено" : "") + ". Тепер на сторінці «Новий аналіз» оберіть цей корпус і запустіть аналіз.";
+            try { System.IO.File.Delete(_import.LocalPath); } catch { }
+            _import = null; _importName = null;
+        }
+        catch (Exception ex) { _err = "Імпорт не вдався: " + ex.Message; }
+        finally { _busy = false; }
+    }
+
+    private async Task ExtractAuthors(int corpusId)
+    {
+        _busy = true; _err = null; _msg = null;
+        try
+        {
+            var r = await Api.ExtractAuthorsAsync(corpusId, false);
+            _msg = $"Авторів додано для {r.Updated} із {r.Articles} статей" +
+                   (r.KeptExisting > 0 ? $" ({r.KeptExisting} вже мали авторів)" : "") +
+                   (r.NoAuthorsFound > 0 ? $"; у {r.NoAuthorsFound} статтях автори в шапці не знайдені — впишіть їх на сторінці «Статті»" : "") + ".";
+        }
+        catch (Exception ex) { _err = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    private async Task DeleteCorpus(CorpusDto c)
+    {
+        var ok = await JS.InvokeAsync<bool>("confirm", $"Видалити корпус «{c.Name}» з бази даних (статті, автори, усі запуски й результати)? Файли в папці корпусу залишаться, їх можна імпортувати знову.");
+        if (!ok) return;
+        _busy = true; _err = null; _msg = null;
+        try
+        {
+            await Api.DeleteCorpusAsync(c.Id, false);
+            await Load();
+            _msg = $"Корпус «{c.Name}» видалено з бази. Файли в папці залишилися.";
+        }
+        catch (Exception ex) { _err = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    private async Task Load()
+    {
+        try
+        {
+            _stats = await Api.GetStatsAsync();
+            if (_stats == null) { _failed = true; return; }
+            _runs = await Api.GetRunsAsync();
+            _draw = true;
+        }
+        catch { _failed = true; }
+    }
+
+    private async Task DeleteRun(int id)
+    {
+        await Api.DeleteRunAsync(id);
+        await Load();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_draw || _stats == null) return;
+        _draw = false;
+        try
+        {
+            await JS.InvokeVoidAsync("kw.barAuto", "chartLang", JsonSerializer.Serialize(_stats.ByLang.Select(x => x.Lang)),
+                JsonSerializer.Serialize(_stats.ByLang.Select(x => x.Count)), "Статей");
+            await JS.InvokeVoidAsync("kw.barAuto", "chartYear", JsonSerializer.Serialize(_stats.ByYear.Select(x => (x.Year ?? 0).ToString())),
+                JsonSerializer.Serialize(_stats.ByYear.Select(x => x.Count)), "Статей");
+        }
+        catch (JSException) { }
+        catch (InvalidOperationException) { }
+    }
+}

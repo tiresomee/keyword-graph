@@ -1,0 +1,14 @@
+Scientific Bulletin (demo corpus), 2024, No. 1
+Centrality in keyword networks
+
+Abstract
+Betweenness centrality finds bridge keywords that connect different subtopics. Shortest paths are computed with the distance equal to the inverse of the edge weight. A weighted degree of a vertex is the sum of the weights of its edges. Graph theory gives a formal language for analyzing keyword networks.
+
+Keywords: betweenness centrality; shortest path; weighted degree; graph theory
+
+References
+1. Blondel V. et al. Fast unfolding of communities in large networks. 2008.
+2. Rose S. et al. Automatic keyword extraction from individual documents. 2010.
+3. Grootendorst M. KeyBERT: Minimal keyword extraction with BERT. 2020.
+
+Scientific Bulletin (demo corpus), 2024, No. 1

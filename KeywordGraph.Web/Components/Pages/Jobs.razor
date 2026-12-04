@@ -1,0 +1,73 @@
+@page "/jobs"
+@inject AnalysisService Api
+
+<PageTitle>Історія запусків</PageTitle>
+
+<div class="container-xl">
+    <h1 class="h3 mb-3">🗂️ Історія запусків</h1>
+
+    @if (_jobs == null)
+    {
+        <p>Завантаження…</p>
+    }
+    else if (_failed)
+    {
+        <div class="alert alert-danger">Не вдалося зв'язатися з API. Перевірте, що воно запущено.</div>
+    }
+    else if (_jobs.Count == 0)
+    {
+        <div class="alert alert-info">Запусків ще немає. <a href="">Створіть перший аналіз</a>.</div>
+    }
+    else
+    {
+        <div class="card p-3">
+            <table class="table align-middle mb-0">
+                <thead class="table-light">
+                    <tr><th>Дата</th><th>Статей</th><th>Статус</th><th>Результат</th><th></th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var j in _jobs)
+                    {
+                        <tr>
+                            <td class="text-nowrap">@j.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")@(j.Demo ? " · демо" : "")</td>
+                            <td>@j.Articles</td>
+                            <td><span class="badge @Badge(j.Status)">@Label(j.Status)</span></td>
+                            <td>@j.Summary</td>
+                            <td class="text-end text-nowrap">
+                                <a class="btn btn-sm btn-outline-primary" href="results/@j.Id">Відкрити</a>
+                                <button class="btn btn-sm btn-outline-danger" @onclick="() => Delete(j.Id)" disabled="@j.IsRunning">Видалити</button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@code {
+    private List<JobInfo>? _jobs;
+    private bool _failed;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { _jobs = await Api.ListAsync(); }
+        catch { _failed = true; _jobs = new(); }
+    }
+
+    private async Task Delete(string id)
+    {
+        await Api.DeleteAsync(id);
+        _jobs = await Api.ListAsync();
+    }
+
+    private static string Badge(string s) => s switch
+    {
+        "Done" => "bg-success", "Failed" => "bg-danger", "Running" => "bg-warning text-dark", _ => "bg-secondary"
+    };
+
+    private static string Label(string s) => s switch
+    {
+        "Done" => "готово", "Failed" => "помилка", "Running" => "виконується", _ => "у черзі"
+    };
+}

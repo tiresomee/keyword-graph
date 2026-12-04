@@ -1,0 +1,14 @@
+Scientific Bulletin (demo corpus), 2024, No. 1
+The YAKE, RAKE and KeyBERT algorithms
+
+Abstract
+The YAKE and RAKE algorithms extract keywords without training on labeled data. The RAKE algorithm splits the text into candidates by stop words and punctuation marks. The KeyBERT algorithm uses embeddings and cosine similarity between the document and the candidates. Precision and recall are used to evaluate keyword extraction. Lemmatization and stop word filtering improve the quality.
+
+Keywords: YAKE algorithm; RAKE algorithm; KeyBERT; precision and recall
+
+References
+1. Blondel V. et al. Fast unfolding of communities in large networks. 2008.
+2. Rose S. et al. Automatic keyword extraction from individual documents. 2010.
+3. Grootendorst M. KeyBERT: Minimal keyword extraction with BERT. 2020.
+
+Scientific Bulletin (demo corpus), 2024, No. 1

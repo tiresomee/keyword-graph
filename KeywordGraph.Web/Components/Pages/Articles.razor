@@ -1,0 +1,247 @@
+@page "/articles"
+@inject AnalysisService Api
+@inject NavigationManager Nav
+@using System.Globalization
+
+<PageTitle>Статті</PageTitle>
+
+<div class="container-xl">
+    <h1 class="h3 mb-3">📚 Статті в базі даних</h1>
+
+    <div class="card p-3 mb-3">
+        <div class="row g-2 align-items-end">
+            <div class="col-md-3">
+                <label class="form-label small mb-0">Корпус</label>
+                <select class="form-select form-select-sm" @bind="_corpusId" @bind:after="Reload">
+                    <option value="0">усі</option>
+                    @foreach (var c in _corpora) { <option value="@c.Id">@c.Name (@c.Articles)</option> }
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small mb-0">Мова</label>
+                <select class="form-select form-select-sm" @bind="_lang" @bind:after="Reload">
+                    <option value="">усі</option><option value="uk">українська</option><option value="en">англійська</option>
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small mb-0">Рік</label>
+                <input type="number" class="form-control form-control-sm" @bind="_year" @bind:after="Reload" />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small mb-0">Журнал</label>
+                <select class="form-select form-select-sm" @bind="_journalId" @bind:after="Reload">
+                    <option value="0">усі</option>
+                    @foreach (var j in _journals) { <option value="@j.Id">@j.Name (@j.Articles)</option> }
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small mb-0">Пошук у назві</label>
+                <input class="form-control form-control-sm" @bind="_q" @bind:event="onchange" @bind:after="Reload" />
+            </div>
+        </div>
+    </div>
+
+    @if (_failed)
+    {
+        <div class="alert alert-danger">Не вдалося отримати дані з API/БД.</div>
+    }
+    else if (_page == null)
+    {
+        <p>Завантаження…</p>
+    }
+    else
+    {
+        <div class="card p-3 mb-3">
+            <div class="small text-muted mb-2">Знайдено: <strong>@_page.Total.ToString("N0")</strong></div>
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle mb-0">
+                    <thead class="table-light"><tr><th>#</th><th>Назва</th><th>Автори</th><th>Мова</th><th>Рік</th><th>Журнал</th><th>Слів</th><th>Авт. КС</th></tr></thead>
+                    <tbody>
+                        @foreach (var a in _page.Items)
+                        {
+                            <tr class="@(_selected?.Article.Id == a.Id ? "table-active" : "")" style="cursor:pointer" @onclick="() => Select(a.Id)">
+                                <td>@a.Id</td>
+                                <td>@a.Title</td>
+                                <td class="small">@(a.Authors.Count == 0 ? "—" : string.Join(", ", a.Authors))</td>
+                                <td><span class="badge @(a.Lang == "uk" ? "bg-primary" : "bg-warning text-dark")">@a.Lang</span></td>
+                                <td>@a.Year</td>
+                                <td>@a.Journal</td>
+                                <td>@a.WordCount.ToString("N0")</td>
+                                <td>@a.AuthorKeywords</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <div class="d-flex justify-content-between align-items-center mt-2">
+                <button class="btn btn-sm btn-outline-secondary" disabled="@(_pageNo <= 1)" @onclick="Prev">← Назад</button>
+                <span class="small">Сторінка @_pageNo з @_page.Pages</span>
+                <button class="btn btn-sm btn-outline-secondary" disabled="@(_pageNo >= _page.Pages)" @onclick="Next">Далі →</button>
+            </div>
+        </div>
+    }
+
+    @if (_selected != null)
+    {
+        <div class="card p-3 mb-4">
+            <div class="d-flex justify-content-between">
+                <h5>@_selected.Article.Title</h5>
+                <button class="btn btn-sm btn-outline-secondary" @onclick="() => _selected = null">✕</button>
+            </div>
+            <div class="small text-muted mb-2">
+                @_selected.Article.Journal @(_selected.Article.Year != null ? "· " + _selected.Article.Year : "")
+                @if (!string.IsNullOrEmpty(_selected.Article.Url)) { <span>· <a href="@_selected.Article.Url" target="_blank">джерело</a></span> }
+                @if (!string.IsNullOrEmpty(_selected.Article.Doi)) { <span>· DOI: @_selected.Article.Doi</span> }
+            </div>
+
+            <div class="mb-2 small">
+                Автори:
+                @if (_selected.Article.Authors.Count == 0) { <span class="text-muted">не визначені</span> }
+                else { @foreach (var au in _selected.Article.Authors) { <span class="kw-chip">@au</span> } }
+                <button class="btn btn-sm btn-outline-primary ms-2 py-0" @onclick="StartEdit">✏️ Редагувати дані й авторів</button>
+            </div>
+            @if (_edit != null)
+            {
+                <div class="border rounded p-3 mb-3 bg-light">
+                    <div class="row g-2">
+                        <div class="col-12"><label class="form-label small mb-0">Назва</label><input class="form-control form-control-sm" @bind="_edit.Title" /></div>
+                        <div class="col-md-2"><label class="form-label small mb-0">Рік</label><input type="number" class="form-control form-control-sm" @bind="_edit.Year" /></div>
+                        <div class="col-md-5"><label class="form-label small mb-0">Журнал</label><input class="form-control form-control-sm" @bind="_edit.Journal" /></div>
+                        <div class="col-md-5"><label class="form-label small mb-0">DOI</label><input class="form-control form-control-sm" @bind="_edit.Doi" /></div>
+                        <div class="col-12"><label class="form-label small mb-0">URL</label><input class="form-control form-control-sm" @bind="_edit.Url" /></div>
+                        <div class="col-12">
+                            <label class="form-label small mb-0">Автори (через «;» — кожен автор окремо)</label>
+                            <textarea class="form-control form-control-sm" rows="2" @bind="_edit.Authors" placeholder="Іваненко Іван; Петренко О. В.; John Smith"></textarea>
+                            <div class="form-text">Різні написання однієї людини («Іваненко І.», «Іваненко Іван», «Ivanenko Ivan») система об'єднує за прізвищем і першою літерою імені.</div>
+                        </div>
+                    </div>
+                    <div class="mt-2">
+                        <button class="btn btn-sm btn-success" disabled="@_saving" @onclick="SaveEdit">💾 Зберегти</button>
+                        <button class="btn btn-sm btn-outline-secondary" @onclick="() => _edit = null">Скасувати</button>
+                        @if (_editErr != null) { <span class="text-danger small ms-2">@_editErr</span> }
+                    </div>
+                </div>
+            }
+            @if (_savedMsg != null) { <div class="alert alert-success py-1 small">@_savedMsg</div> }
+
+            @if (_selected.Article.AuthorKeywords.Count > 0)
+            {
+                <div class="mb-2 small">Авторські:
+                    @foreach (var k in _selected.Article.AuthorKeywords) { <span class="kw-chip author">@k</span> }
+                </div>
+            }
+
+            <div class="row g-3">
+                <div class="col-lg-6">
+                    <h6>Автоматично відібрані ключові слова</h6>
+                    @if (_runId == null) { <p class="text-muted small">Немає запусків.</p> }
+                    else if (_selected.Keywords.Count == 0) { <p class="text-muted small">Для цієї статті в запуску №@_runId немає даних.</p> }
+                    else
+                    {
+                        <table class="table table-sm">
+                            <thead class="table-light"><tr><th>#</th><th>Форма</th><th>ω(p,c)</th><th>Поняття</th></tr></thead>
+                            <tbody>
+                                @foreach (var k in _selected.Keywords)
+                                {
+                                    <tr><td>@k.Rank</td><td>@k.Form</td><td>@k.Omega.ToString("F3", CultureInfo.InvariantCulture)</td>
+                                        <td><a href="concepts/@k.ConceptId">@k.Concept</a></td></tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+                </div>
+                <div class="col-lg-6">
+                    <h6>Кандидати: f<sub>pc</sub> і r<sub>norm</sub></h6>
+                    @if (_selected.Candidates.Count > 0)
+                    {
+                        <div style="max-height:260px; overflow:auto">
+                            <table class="table table-sm">
+                                <thead class="table-light"><tr><th>Кандидат</th><th>f<sub>pc</sub></th><th>r<sub>norm</sub></th></tr></thead>
+                                <tbody>
+                                    @foreach (var c in _selected.Candidates)
+                                    {
+                                        <tr><td>@c.Form</td><td>@c.Freq</td><td>@c.RNorm.ToString("F3", CultureInfo.InvariantCulture)</td></tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <h6 class="mt-2">Початок тексту (@_selected.Article.WordCount.ToString("N0") слів)</h6>
+            <div class="small" style="white-space:pre-wrap; max-height:220px; overflow:auto">@_selected.Article.Excerpt</div>
+        </div>
+    }
+</div>
+
+@code {
+    private List<CorpusDto> _corpora = new();
+    private List<JournalDto> _journals = new();
+    private Paged<ArticleRow>? _page;
+    private ArticleDetail? _selected;
+    private int _corpusId, _journalId, _pageNo = 1;
+    private int? _year, _runId;
+    private string _lang = "", _q = "";
+    private bool _failed, _saving;
+    private ArticleEditDto? _edit;
+    private string? _editErr, _savedMsg;
+
+    [SupplyParameterFromQuery(Name = "corpus")] public int? CorpusQuery { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _corpora = await Api.GetCorporaAsync();
+            _journals = await Api.GetJournalsAsync();
+            var runs = await Api.GetRunsAsync();
+            _runId = runs.FirstOrDefault()?.Id;
+            if (CorpusQuery.HasValue) _corpusId = CorpusQuery.Value;
+            await Load();
+        }
+        catch { _failed = true; }
+    }
+
+    private async Task Reload() { _pageNo = 1; await Load(); }
+
+    private async Task Load()
+    {
+        try
+        {
+            _page = await Api.GetArticlesAsync(_corpusId == 0 ? null : _corpusId, _lang, _year, _journalId == 0 ? null : _journalId, _q, _pageNo, 25);
+            _failed = _page == null;
+        }
+        catch { _failed = true; }
+    }
+
+    private async Task Prev() { if (_pageNo > 1) { _pageNo--; await Load(); } }
+    private async Task Next() { if (_page != null && _pageNo < _page.Pages) { _pageNo++; await Load(); } }
+    private async Task Select(int id) { _edit = null; _savedMsg = null; _selected = await Api.GetArticleAsync(id, _runId); }
+
+    private void StartEdit()
+    {
+        if (_selected == null) return;
+        var a = _selected.Article;
+        _editErr = null; _savedMsg = null;
+        _edit = new ArticleEditDto { Title = a.Title, Year = a.Year, Journal = a.Journal, Doi = a.Doi, Url = a.Url, Authors = string.Join("; ", a.Authors) };
+    }
+
+    private async Task SaveEdit()
+    {
+        if (_selected == null || _edit == null) return;
+        _saving = true; _editErr = null;
+        try
+        {
+            var id = _selected.Article.Id;
+            await Api.EditArticleAsync(id, _edit);
+            _edit = null;
+            _journals = await Api.GetJournalsAsync();
+            await Load();
+            _selected = await Api.GetArticleAsync(id, _runId);
+            _savedMsg = "Збережено. Зміни потрапили в базу й у metadata.csv корпусу; граф співавторства оновиться одразу.";
+        }
+        catch (Exception ex) { _editErr = ex.Message; }
+        finally { _saving = false; }
+    }
+}

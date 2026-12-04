@@ -1,0 +1,14 @@
+Scientific Bulletin (demo corpus), 2024, No. 1
+Preparing text for keyword extraction
+
+Abstract
+Lemmatization and the removal of stop words are important steps before keyword extraction. TF-IDF, YAKE, RAKE and KeyBERT are compared on the same articles with the same number of keywords. Automatic keywords are compared with author keywords, which may be incomplete. Keyword extraction from the full text of a scientific article produces many candidates.
+
+Keywords: lemmatization; keyword extraction; author keywords; TF-IDF
+
+References
+1. Blondel V. et al. Fast unfolding of communities in large networks. 2008.
+2. Rose S. et al. Automatic keyword extraction from individual documents. 2010.
+3. Grootendorst M. KeyBERT: Minimal keyword extraction with BERT. 2020.
+
+Scientific Bulletin (demo corpus), 2024, No. 1

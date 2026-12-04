@@ -1,0 +1,91 @@
+@page "/concepts"
+@inject AnalysisService Api
+@using System.Globalization
+
+<PageTitle>Поняття</PageTitle>
+
+<div class="container-xl">
+    <h1 class="h3 mb-3">🔑 Поняття (вершини графа)</h1>
+
+    <div class="card p-3 mb-3">
+        <div class="row g-2 align-items-end">
+            <div class="col-md-4">
+                <label class="form-label small mb-0">Запуск</label>
+                <select class="form-select form-select-sm" @bind="_runId" @bind:after="Reload">
+                    @foreach (var r in _runs) { <option value="@r.Id">№@r.Id · @r.Corpus · @r.Extractor</option> }
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small mb-0">Мова форм</label>
+                <select class="form-select form-select-sm" @bind="_lang" @bind:after="Reload">
+                    <option value="">усі</option><option value="uk">українська</option><option value="en">англійська</option>
+                </select>
+            </div>
+            <div class="col-md-5">
+                <label class="form-label small mb-0">Пошук</label>
+                <input class="form-control form-control-sm" @bind="_q" @bind:event="onchange" @bind:after="Reload" placeholder="напр. граф / graph" />
+            </div>
+        </div>
+    </div>
+
+    @if (_runs.Count == 0)
+    {
+        <div class="alert alert-info">У базі ще немає запусків. <a href="">Запустіть аналіз</a>.</div>
+    }
+    else if (_page != null)
+    {
+        <div class="card p-3">
+            <div class="small text-muted mb-2">Знайдено: <strong>@_page.Total.ToString("N0")</strong></div>
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle mb-0">
+                    <thead class="table-light"><tr><th>Поняття</th><th>Форми</th><th>df</th><th>Степінь</th><th>Зважений</th><th>Betweenness</th><th>Спільн.</th></tr></thead>
+                    <tbody>
+                        @foreach (var c in _page.Items)
+                        {
+                            <tr>
+                                <td><a href="concepts/@c.Id">@c.Label</a></td>
+                                <td class="small">@string.Join(", ", c.Forms)</td>
+                                <td>@c.Df</td>
+                                <td>@c.Degree</td>
+                                <td>@c.WeightedDegree.ToString("F2", CultureInfo.InvariantCulture)</td>
+                                <td>@c.Betweenness.ToString("F4", CultureInfo.InvariantCulture)</td>
+                                <td>@(c.Community < 0 ? "—" : c.Community.ToString())</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <div class="d-flex justify-content-between align-items-center mt-2">
+                <button class="btn btn-sm btn-outline-secondary" disabled="@(_pageNo <= 1)" @onclick="Prev">← Назад</button>
+                <span class="small">Сторінка @_pageNo з @_page.Pages</span>
+                <button class="btn btn-sm btn-outline-secondary" disabled="@(_pageNo >= _page.Pages)" @onclick="Next">Далі →</button>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private List<RunRow> _runs = new();
+    private Paged<ConceptRow>? _page;
+    private int _runId, _pageNo = 1;
+    private string _lang = "", _q = "";
+
+    [SupplyParameterFromQuery(Name = "run")] public int? RunQuery { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _runs = await Api.GetRunsAsync();
+            if (_runs.Count == 0) return;
+            _runId = RunQuery.HasValue && _runs.Any(r => r.Id == RunQuery) ? RunQuery.Value : _runs[0].Id;
+            await Load();
+        }
+        catch { }
+    }
+
+    private async Task Reload() { _pageNo = 1; await Load(); }
+    private async Task Load() => _page = await Api.GetConceptsAsync(_runId, _q, _lang, _pageNo, 25);
+    private async Task Prev() { if (_pageNo > 1) { _pageNo--; await Load(); } }
+    private async Task Next() { if (_page != null && _pageNo < _page.Pages) { _pageNo++; await Load(); } }
+}

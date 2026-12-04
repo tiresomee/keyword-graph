@@ -1,0 +1,14 @@
+Scientific Bulletin (demo corpus), 2024, No. 1
+Automatic keyword extraction
+
+Abstract
+Keyword extraction from the full texts of scientific articles is an important step of literature analysis. The TF-IDF method estimates the importance of a word in an article relative to the whole corpus. Before weights are computed, lemmatization is applied to the text, because words have many grammatical forms. The comparison of methods showed that keyword extraction depends on the quality of text preprocessing. Automatic keywords are compared with the keywords given by the authors.
+
+Keywords: keyword extraction; TF-IDF; lemmatization; scientific article
+
+References
+1. Blondel V. et al. Fast unfolding of communities in large networks. 2008.
+2. Rose S. et al. Automatic keyword extraction from individual documents. 2010.
+3. Grootendorst M. KeyBERT: Minimal keyword extraction with BERT. 2020.
+
+Scientific Bulletin (demo corpus), 2024, No. 1
