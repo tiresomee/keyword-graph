@@ -29,7 +29,7 @@ sqllocaldb info         :: має показати MSSQLLocalDB
 ```
 Якщо `sqllocaldb info` порожній: `sqllocaldb create MSSQLLocalDB`, потім `sqllocaldb start MSSQLLocalDB`.
 
-> ⚠️ Проєкт має лежати в шляху **без кирилиці та пробілів**, наприклад `D:\kwgraph` (не в `C:\Users\Наталія\...`), інакше бібліотека `sentencepiece` не знайде файли моделей.
+> ⚠️ Проєкт має лежати в шляху **без кирилиці та пробілів**, наприклад `D:\kwgraph`  інакше бібліотека `sentencepiece` не знайде файли моделей.
 
 ## Інструкція запуску (крок за кроком)
 
